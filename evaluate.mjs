@@ -116,3 +116,36 @@ for (let model of new Set(rows.map((x) => x.model)))
     }
     console.log(JSON.stringify(metrics));
   }
+
+// Descriptive counts require real, attributed events. No estimate without exposure.
+if (process.argv[2]) {
+  const events = records.flatMap((r) =>
+    r.events.filter((e) => e.time >= r.cutoff),
+  );
+  for (const arm of new Set(events.map((e) => e.arm))) {
+    const count = (name) =>
+      events.filter((e) => e.arm === arm && e.event === name).length;
+    const shown = count("recommendation_shown"),
+      started = count("challenge_started");
+    if (shown || started)
+      console.log({
+        arm,
+        ctr: shown ? count("recommendation_clicked") / shown : null,
+        completion: started ? count("challenge_completed") / started : null,
+      });
+  }
+  const rate = (arm) => {
+    const subset = events.filter((e) => e.arm === arm);
+    const shown = subset.filter(
+      (e) => e.event === "recommendation_shown",
+    ).length;
+    return shown
+      ? subset.filter((e) => e.event === "recommendation_clicked").length /
+          shown
+      : null;
+  };
+  if (rate("control") > 0 && rate("personalized") !== null)
+    console.log({
+      relativeCtrLift: rate("personalized") / rate("control") - 1,
+    });
+}

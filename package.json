@@ -12,14 +12,19 @@
     "evaluate": "node --experimental-strip-types evaluate.mjs",
     "analyze": "node offline-engine.mjs",
     "validate": "npm run build && node links.mjs && npm run check && npm test",
-    "pretest": "node -e \"if (!require('fs').existsSync('dist/catalog.json')) require('child_process').execSync('npm run data')\""
+    "pretest": "node -e \"if (!require('fs').existsSync('dist/catalog.json')) require('child_process').execSync('npm run data')\"",
+    "benchmark": "node --experimental-strip-types benchmark.mjs",
+    "verify-api": "node --experimental-strip-types verify-live.mjs",
+    "engines": "node engines.mjs"
   },
   "dependencies": {
     "chess.js": "^1.4.0",
     "esbuild": "^0.25.12",
+    "lucide-react": "^0.543.0",
     "playwright": "^1.58.2",
     "prettier": "^3.10.3",
     "react": "^19.2.0",
+    "react-chessboard": "^5.12.4",
     "react-dom": "^19.2.0",
     "stockfish": "^17.1.0"
   },

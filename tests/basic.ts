@@ -71,3 +71,10 @@ test("absolute pin, attack geometry and missing clock data", () => {
   );
   assert.equal(features(parse(pgn), "Richard Réti").seconds, undefined);
 });
+import { forcedMate } from "../src/validate.ts";
+test("forced mate cannot be labeled a saving draw", () => {
+  assert.deepEqual(forcedMate("7k/6pp/8/8/8/6q1/Q7/7K w - - 0 1"), {
+    goal: "mate",
+    moves: 2,
+  });
+});

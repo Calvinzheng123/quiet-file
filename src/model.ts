@@ -1,3 +1,18 @@
+export interface CatalogGame {
+  slug: string;
+  title?: string;
+  year: number;
+  white: string;
+  black: string;
+  level?: string;
+  sides: Array<ReturnType<typeof import("./features").features>>;
+}
+export interface Candidate {
+  g: CatalogGame;
+  score: number;
+  reason: string;
+  components: Record<string, number | null>;
+}
 const dimensions = {
   pinned: 2,
   deficit: 5,
@@ -136,6 +151,7 @@ export function rank(
   diverse = true,
   weightsIn = weights,
   level = "",
+  poolOnly = false,
 ) {
   const liked = catalog.filter((g) =>
       ["More like this", "Save for later"].includes(feedback[g.slug]),
@@ -146,7 +162,7 @@ export function rank(
     let b = a.filter((x) => x.color === c);
     return { b, v: vector(b) };
   });
-  let pool = catalog
+  let pool: Candidate[] = catalog
     .filter(
       (g) =>
         !["Already studied", "Not interested", "Less like this"].includes(
@@ -220,7 +236,10 @@ export function rank(
         .filter(Boolean)
         .sort((x, y) => y.score - x.score)[0];
     });
-  let selected = [];
+  return poolOnly ? pool : rerank(pool, k, diverse);
+}
+function rerank(pool: Candidate[], k: number, diverse: boolean) {
+  let selected: Candidate[] = [];
   while (pool.length && selected.length < k) {
     let best = -Infinity,
       index = 0;
@@ -236,4 +255,59 @@ export function rank(
     selected.push(...pool.splice(index, 1));
   }
   return selected;
+}
+
+// Keep rank() as a reproducible baseline. Hash ties independently of input order.
+export const tuning = { repeat: 0.28, story: 0.16, explore: 0.08 };
+export function recommend(
+  a,
+  catalog,
+  feedback = {},
+  matches = [],
+  k = 5,
+  level = "",
+  seed = 0,
+  recent: string[] = [],
+  explore = false,
+) {
+  function hash(slug: string) {
+    let h = seed | 0;
+    for (const c of slug) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  const ordered = catalog.slice().sort((x, y) => hash(x.slug) - hash(y.slug));
+  // Score every candidate once and rerank only the short output.
+  const pool = rank(
+    a,
+    ordered,
+    feedback,
+    matches,
+    0,
+    true,
+    weights,
+    level,
+    true,
+  );
+  const seen = new Set(recent),
+    openings = new Set(a.map((g) => g.opening));
+  for (const item of pool) {
+    const g = item.g;
+    if (seen.has(g.slug)) item.score -= tuning.repeat;
+    if (!a.length && g.title) item.score += tuning.story;
+    if (
+      explore &&
+      a.length &&
+      !openings.has(g.sides[0].opening) &&
+      item.components.position > 0.65
+    ) {
+      item.score += tuning.explore;
+      item.reason =
+        "An opening outside your sample · " +
+        g.sides[0].opening +
+        ". " +
+        item.reason;
+    }
+  }
+  return rerank(pool, k, true);
 }

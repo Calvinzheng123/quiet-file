@@ -15,7 +15,7 @@ const wait = () => p.waitForTimeout(320);
 p.setDefaultTimeout(8000);
 fs.mkdirSync("screens", { recursive: true });
 async function go(url) {
-  await p.goto("http://127.0.0.1:8045" + url);
+  await p.goto((process.env.TEST_ORIGIN || "http://127.0.0.1:8045") + url);
   await wait();
 }
 async function shot(name) {
@@ -34,6 +34,7 @@ try {
   await shot("error");
   await p.locator("input[type=file]").setInputFiles("data/1985.pgn");
   await p.locator("input[placeholder]").fill("Karpov, Anatoly");
+  await shot("upload");
   await click("Analyze my games");
   await shot("progress");
   await p.getByText(/24 of 24/).waitFor();
@@ -58,7 +59,7 @@ try {
   console.log("Engine", await p.locator("details").last().innerText());
   await go("/library/?game=match-1985-1");
   await shot("score");
-  for (let width of [360, 375, 390, 430, 768, 1280, 1440, 1920]) {
+  for (let width of [360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
     await p.setViewportSize({ width, height: width < 800 ? 844 : 960 });
     for (let name of ["profile", "for-you", "chess-dna", "positions"]) {
       await go("/" + name + "/");
@@ -81,7 +82,7 @@ try {
   await click("Delete my data");
   await wait();
   await p.getByText("Analyze my games").waitFor();
-  for (const width of [360, 375, 390, 430, 768, 1280, 1440, 1920]) {
+  for (const width of [360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
     await p.setViewportSize({ width, height: width < 800 ? 844 : 960 });
     for (let url of [
       "/",
@@ -91,6 +92,8 @@ try {
       "/profile/",
       "/library/",
       "/collections/",
+      "/play/",
+      "/daily/",
     ]) {
       await go(url);
       const overflow = await p.evaluate(
@@ -115,10 +118,21 @@ try {
     }
     console.log("width", width, errors.length);
   }
-  await go("/games/reti-tartakower-1910/");
+  await go("/games/reti-tartakower-1910/?ply=0");
+  const square = (s) => p.locator('.board [data-square="' + s + '"]').first();
+  const original = await p.locator(".board").boundingBox();
+  await square("e2").click();
+  await square("e5").click();
+  assert.match(await p.locator(".viewer").innerText(), /Starting position/i);
+  await square("e2").dragTo(square("e4"), { steps: 12 });
+  await wait();
+  assert.match(await p.locator(".viewer .line").innerText(), /e4/i);
+  assert.deepEqual(await p.locator(".board").boundingBox(), original);
+  await p.getByLabel("Flip", { exact: true }).click();
+  await p.getByLabel("Start", { exact: true }).click();
   await p.keyboard.press("ArrowRight");
   await wait();
-  await p.reload();
+  await go("/games/reti-tartakower-1910/");
   await wait();
   assert.match(await p.locator(".viewer").innerText(), /e4/i);
   await go("/games/reti-tartakower-1910/?mode=challenge");
@@ -129,6 +143,7 @@ try {
       .click();
   await wait();
   console.log((await p.locator(".viewer").innerText()).slice(-280));
+  await shot("solved");
   assert.match(await p.locator(".viewer").innerText(), /Solved|correct/i);
   await go("/profile/");
   let calls = [];

@@ -5,6 +5,41 @@
       "1972.pgn",
       2,
       "No reply / forfeit"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      516,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      544,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      630,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      774,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      802,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      888,
+      "Requires a completed standard game from the initial position"
+    ],
+    [
+      "broadcast-2025-09.pgn",
+      928,
+      "No reply / forfeit"
     ]
   ],
   "accepted": {
@@ -21,8 +56,13 @@
     "1990.pgn": 24,
     "2013.pgn": 9,
     "2014.pgn": 11,
-    "2018.pgn": 15
+    "2018.pgn": 15,
+    "broadcast-2024-01.pgn": 91,
+    "broadcast-2024-04.pgn": 112,
+    "broadcast-2025-01.pgn": 77,
+    "broadcast-2025-02.pgn": 14,
+    "broadcast-2025-09.pgn": 937
   },
   "curated": 18,
-  "total": 330
+  "total": 1561
 }

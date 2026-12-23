@@ -1,39 +1,94 @@
-function unpack(fen) {
-  const [board, turn, rights, ep] = fen.split(" ");
-  return {
-    board: board.replaceAll("/", "").replace(/\d/g, (x) => ".".repeat(+x)),
-    turn,
-    rights,
-    ep,
-  };
+const pieces = "PNBRQKpnbrqk";
+function unpack(fen: string) {
+  const [placement, turn, rights, ep] = fen.split(" ");
+  const board = placement
+    .replaceAll("/", "")
+    .replace(/\d/g, (x) => ".".repeat(+x));
+  const material = new Int8Array(12);
+  let open = 255,
+    phase = 0;
+  for (let i = 0; i < 64; i++) {
+    const piece = board[i];
+    if (piece === ".") continue;
+    material[pieces.indexOf(piece)]++;
+    if (piece === "P" || piece === "p") open &= ~(1 << (i % 8));
+    else if (piece !== "k" && piece !== "K") phase++;
+  }
+  return { board, turn, rights, ep, material, open, phase };
 }
+export type Hit = {
+  slug: string;
+  i: number;
+  score: number;
+  exact: boolean;
+  reason: string;
+};
 export function nearest(
   fen: string,
   positions: Record<string, string[]>,
   exclude = "",
 ) {
-  let x = unpack(fen),
-    hits = [];
-  for (let [slug, frames] of Object.entries(positions)) {
+  const key = fen.split(" ").slice(0, 4).join(" "),
+    x = unpack(key),
+    hits: Hit[] = [];
+  for (const [slug, frames] of Object.entries(positions)) {
     if (slug === exclude) continue;
-    let best = null;
-    for (let [i, f] of frames.entries()) {
-      if (i === frames.length - 1 || f.split(" ")[1] !== x.turn) continue;
-      let exact = f === fen,
-        score = 0;
-      if (exact) score = 1000;
-      else {
-        let y = unpack(f);
-        score = x.rights === y.rights ? 3 : 0;
-        for (let j = 0; j < 64; j++) {
-          const p = x.board[j],
-            q = y.board[j];
-          if (p === q && p !== ".") score += /[pk]/i.test(p) ? 4 : 2;
-          else if (p !== q) score -= 1;
+    let best: Hit;
+    const exact = frames.indexOf(key);
+    if (exact >= 0 && exact < frames.length - 1) {
+      hits.push({
+        slug,
+        i: exact,
+        score: 1000,
+        exact: true,
+        reason: "Same placement, turn, castling and en passant rights.",
+      });
+      continue;
+    }
+    for (let i = x.turn === "w" ? 0 : 1; i < frames.length - 1; i += 2) {
+      const f = frames[i],
+        y = unpack(f);
+      if (y.turn !== x.turn) continue;
+      let score =
+        (x.rights === y.rights ? 3 : 0) +
+        (x.ep === y.ep ? 1 : 0) +
+        (x.open === y.open ? 4 : 0) -
+        Math.abs(x.phase - y.phase) * 2 -
+        Math.max(0, 10 - i);
+      let pawns = 0,
+        shared = 0;
+      for (let j = 0; j < 12; j++)
+        score -= Math.abs(x.material[j] - y.material[j]) * 2;
+      for (let j = 0; j < 64; j++) {
+        const p = x.board[j],
+          q = y.board[j];
+        if (p !== q) {
+          score--;
+          continue;
         }
+        if (p === ".") continue;
+        shared++;
+        if (p === "P" || p === "p") {
+          pawns++;
+          score += 4;
+        } else score += p === "K" || p === "k" ? 5 : 2;
+        if ([27, 28, 35, 36].includes(j)) score += 2;
       }
-      if (!best || score > best.score) best = { score, exact, slug, i };
-      if (exact) break;
+      if (!best || score > best.score)
+        best = {
+          slug,
+          i,
+          score,
+          exact: false,
+          reason:
+            shared +
+            " pieces share squares, including " +
+            pawns +
+            " pawns. " +
+            (x.open === y.open
+              ? "The open files match."
+              : "The open files differ."),
+        };
     }
     if (best) hits.push(best);
   }
