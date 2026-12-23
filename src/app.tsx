@@ -1,8 +1,12 @@
 import { chessCom, speeds } from "./api";
 import { storage, get, put, log } from "./store";
-let React, useState, useEffect;
+import React, { useState, useEffect } from "react";
+import { Chessboard as Board } from "react-chessboard";
 const proxy = typeof USE_PROXY !== "undefined" && USE_PROXY;
-const path = document.body?.dataset.path || location.pathname;
+const path =
+  typeof document === "undefined"
+    ? "/"
+    : document.body.dataset.path || location.pathname;
 const steps = [
   "Finding your profile",
   "Retrieving recent games",
@@ -54,7 +58,8 @@ function Join({ profile, setProfile, catalog }) {
   let [name, N] = useState(profile?.source === "Chess.com" ? profile.name : ""),
     [limit, L] = useState(profile?.limit || 100),
     [speed, S] = useState(profile?.speed || ""),
-    [fullRefresh, setFullRefresh]=useState(false), [rated, R] = useState(profile?.rated || false),
+    [fullRefresh, setFullRefresh] = useState(false),
+    [rated, R] = useState(profile?.rated || false),
     [file, F] = useState(null),
     [progress, P] = useState(""),
     [err, E] = useState(""),
@@ -67,7 +72,13 @@ function Join({ profile, setProfile, catalog }) {
     C(c);
     let worker;
     try {
-      let opts = { name:file?name.trim():name.trim().toLowerCase(), limit, speed, rated,fullRefresh };
+      let opts = {
+        name: file ? name.trim() : name.trim().toLowerCase(),
+        limit,
+        speed,
+        rated,
+        fullRefresh,
+      };
       if (!opts.name) throw Error("Enter your username or PGN player name.");
       P(file ? "Reading PGN" : steps[0]);
       if (file?.size > 12000000)
@@ -138,7 +149,9 @@ function Join({ profile, setProfile, catalog }) {
       <small>Personal archive · optional</small>
       <h2>Discover chess history through your own games.</h2>
       <p>
-        Import a PGN to explore your openings and find historical matches. Chess.com username import is experimental and may be unavailable in this browser.
+        Import a PGN to explore your openings and find historical matches.
+        Chess.com username import is experimental and may be unavailable in this
+        browser.
       </p>
       <form style={{ display: "block" }} onSubmit={run}>
         <div className="flex">
@@ -173,7 +186,16 @@ function Join({ profile, setProfile, catalog }) {
                 />
                 Rated only
               </label>
-              {profile?.source==="Chess.com"&&<label><input type="checkbox" checked={fullRefresh} onChange={e=>setFullRefresh(e.target.checked)}/>Full refresh</label>}
+              {profile?.source === "Chess.com" && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={fullRefresh}
+                    onChange={(e) => setFullRefresh(e.target.checked)}
+                  />
+                  Full refresh
+                </label>
+              )}
             </>
           )}
           <button className="primary" disabled={!!controller}>
@@ -372,7 +394,7 @@ function Meter({ label, n, total }) {
     </div>
   );
 }
-function App() {
+export function Study() {
   const [p, set] = useState(null),
     [loaded, ready] = useState(false),
     [off, O] = useState(get("off", false)),
@@ -389,7 +411,17 @@ function App() {
       .finally(() => ready(true));
   }, []);
   useEffect(() => {
-    if ((p && !off) || !["/", "/profile/"].includes(path))
+    if (["/games/", "/about/"].includes(path)) return;
+    if (
+      (p && !off) ||
+      [
+        "/library/",
+        "/for-you/",
+        "/positions/",
+        "/chess-dna/",
+        "/collections/",
+      ].includes(path)
+    )
       json("catalog")
         .then(B)
         .catch((e) => E(e.message));
@@ -420,6 +452,12 @@ function App() {
   const active = p && !off,
     profile = path === "/profile/",
     home = path === "/";
+  if (["/games/", "/about/"].includes(path))
+    return (
+      <div className="study">
+        <Discover catalog={[]} a={[]} />
+      </div>
+    );
   if (!loaded) return null;
   return (
     <div className="study">
@@ -536,57 +574,8 @@ function App() {
     </div>
   );
 }
-window.addEventListener("quietfile", ({ detail }: CustomEvent) =>
-  log(detail.event, detail.game),
-);
-window.mountStudy = () => {
-  const main = document.querySelector("main");
-  if (path === "/") {
-    const extra = document.createElement("section");
-    extra.className = "study";
-    extra.innerHTML =
-      '<small>More to explore</small><h2>Chess through the centuries</h2><div class="flex"><a href="/library/">Historical timeline →</a><a href="/play/">From the channel →</a></div>';
-    main?.append(extra);
-  }
-  if (!main || document.getElementById("study")) return;
-  const nav = document.querySelector("nav");
-  if (path === "/about/")
-    main.querySelector("button")?.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      if (confirm("Clear all local Quiet File data?")) {
-        await storage("delete");
-        for (let k of Object.keys(localStorage))
-          if (/^(study|qf):/.test(k)) localStorage.removeItem(k);
-        location.reload();
-      }
-    });
-  for (const [title, url] of [
-    ["Home", "/"],
-    ["For You", "/for-you/"],
-    ["My Profile", "/profile/"],
-  ]) {
-    const a = document.createElement("a");
-    a.href = url;
-    a.textContent = title;
-    title === "Home" ? nav.prepend(a) : nav.append(a);
-  }
-  if (path.startsWith("/players/")) log("player_viewed", path.split("/")[2]);
-  if (
-    !document.body.dataset.study &&
-    !["/", "/games/", "/collections/", "/about/"].includes(path)
-  )
-    return;
-  const el = document.createElement("div");
-  el.id = "study";
-  if (document.body.dataset.study) main.replaceChildren(el);
-  else if (path === "/") main.querySelector(".hero").after(el);
-  else main.querySelector("h1")?.after(el);
-  React = window.QF.React;
-  ({ useState, useEffect } = React);
-  window.QF.root(el).render(<App />);
-};
-import { twins, rank, era } from "./model";
-import { nearest } from "./search";
+import { twins, rank, era, recommend } from "./model";
+import type { Hit } from "./search";
 const link = (g) =>
   g.title ? "/games/" + g.slug + "/" : "/library/?game=" + g.slug;
 const title = (g) => g.white + " – " + g.black + " · " + g.year;
@@ -606,7 +595,7 @@ function card(m) {
     "My historical twin",
     m.name,
     "Similarity index   " + m.score.toFixed(3),
-    "Based on " + m.b.length + " championship games",
+    "Based on " + m.b.length + " tournament and match games",
     "Playing tendencies only · no strength comparison",
   ].entries()) {
     ctx.fillStyle = i === 2 ? "#e8bc70" : "#f5f0e6";
@@ -618,7 +607,7 @@ function card(m) {
 function Matches({ matches, full = false }) {
   return (
     <section>
-      <small>Championship archive</small>
+      <small>Master archive</small>
       <h2>Find Your Historical Twin</h2>
       {!matches.length ? (
         <p>
@@ -639,17 +628,20 @@ function Matches({ matches, full = false }) {
               Three quarters of the score comes from numerical tendencies such
               as development, pawn structure and game length. The rest measures
               overlap in openings, first moves and castling. We require 20
-              championship games, six per color and two opponents. Positional
-              values use the position before move 11. The examples below compare
-              overall averages.
+              tournament and match games, six per color and two opponents.
+              Positional values use the position before move 11. The examples
+              below compare overall averages.
             </p>
           </details>
           {matches.slice(0, full ? 5 : 1).map((m) => (
-            <div className="row" key={m.name}>
+            <div className="row twin" key={m.name}>
               <small>
                 {m.b.length} games · index {m.score.toFixed(3)}
               </small>
               <h3>{m.name}</h3>
+              <div className="bar">
+                <div style={{ width: m.score * 100 + "%" }} />
+              </div>
               {m.facts.map(([k, u, v], i) => (
                 <p key={i}>
                   {i ? "Largest gap" : "Closest tendency"} · {labels[k] || k}{" "}
@@ -698,6 +690,7 @@ function Discover({ a, catalog }) {
   if (path === "/about/")
     return (
       <p>
+        <a href="/credits.txt">Game data and software credits</a> ·{" "}
         <a href="/profile/">Manage imported games and privacy →</a> ·{" "}
         <a href="/Copying.txt">Stockfish.js GPLv3</a> ·{" "}
         <a href={source}>Corresponding source</a> · Opening taxonomy from{" "}
@@ -709,7 +702,7 @@ function Discover({ a, catalog }) {
   if (path === "/games/")
     return (
       <a href="/library/">
-        Browse all {catalog.length} scores by era, opening or player →
+        Browse all historical scores by era, opening or player →
       </a>
     );
   if (path === "/library/" || path === "/collections/")
@@ -734,15 +727,28 @@ function Discover({ a, catalog }) {
 }
 function Picks({ a, matches, catalog, feedback, update }) {
   const [level, levelChange] = useState("");
-  const picks = rank(
+  const [explore, toggle] = useState(false);
+  const [recent] = useState(() =>
+    get("off", false)
+      ? []
+      : get("events", [])
+          .filter(
+            (e) =>
+              e.event === "recommendation_shown" || e.event === "game_opened",
+          )
+          .slice(-12)
+          .map((e) => e.game),
+  );
+  const picks = recommend(
     a,
     catalog,
     feedback,
     matches,
     path === "/for-you/" ? 8 : 3,
-    true,
-    undefined,
     level,
+    Math.floor(Date.now() / 86400000),
+    recent,
+    explore,
   );
   useEffect(() => {
     for (const { g } of picks) log("recommendation_shown", g.slug);
@@ -761,6 +767,16 @@ function Picks({ a, matches, catalog, feedback, update }) {
           value={level}
           set={levelChange}
         />
+        {!!a.length && (
+          <label>
+            <input
+              type="checkbox"
+              checked={explore}
+              onChange={(e) => toggle(e.target.checked)}
+            />
+            Explore unfamiliar openings with similar positions
+          </label>
+        )}
         {!a.length && (
           <p>
             Explore different eras and themes, or{" "}
@@ -864,9 +880,9 @@ function Library({ catalog }) {
   const [q, Q] = useState(new URLSearchParams(location.search).get("q") || ""),
     [period, Y] = useState(""),
     [group, G] = useState("");
-  const game = catalog.find(
-    (g) => g.slug === new URLSearchParams(location.search).get("game"),
-  );
+  const [shown, show] = useState(40);
+  const slug = new URLSearchParams(location.search).get("game");
+  const game = catalog.find((g) => g.slug === slug);
   if (game) return <Replay games={[game]} historical catalog={catalog} />;
   const groups = {
     "The Greatest Queen Sacrifices": (g) =>
@@ -919,18 +935,25 @@ function Library({ catalog }) {
         {descriptions[periods.indexOf(period)]} {list.length} games · Scores
         marked “archive” have been checked for legal moves only.
       </p>
-      {(path === "/collections/" ? list.slice(0, 4) : list).map((g) => (
-        <div key={g.slug} className="row">
-          <a href={link(g)}>{title(g)}</a> · {g.sides[0].opening}{" "}
-          <span> / {g.title || "archive"}</span>
-        </div>
-      ))}
-      <a href="/library/">Full timeline →</a>
+      {(path === "/collections/" ? list.slice(0, 4) : list.slice(0, shown)).map(
+        (g) => (
+          <div key={g.slug} className="row">
+            <a href={link(g)}>{title(g)}</a> · {g.sides[0].opening}{" "}
+            <span> / {g.title || "archive"}</span>
+          </div>
+        ),
+      )}
+      {path === "/library/" ? (
+        shown < list.length && (
+          <button onClick={() => show(shown + 40)}>Show more scores</button>
+        )
+      ) : (
+        <a href="/library/">Full timeline →</a>
+      )}
     </section>
   );
 }
 function Diagram({ fen, id, flip }) {
-  const Board = window.QF.Board;
   return (
     <div className="diagram">
       <Board
@@ -940,7 +963,8 @@ function Diagram({ fen, id, flip }) {
           boardOrientation: flip ? "black" : "white",
           allowDragging: false,
           showAnimations: false,
-          ...window.QF.colors,
+          darkSquareStyle: { backgroundColor: "#568f80" },
+          lightSquareStyle: { backgroundColor: "#f0e8d4" },
         }}
       />
     </div>
@@ -954,7 +978,9 @@ function Replay({ games, catalog, historical = false }) {
         Math.min(
           games[0].moves.length,
           Math.floor(
-            Number(new URLSearchParams(location.search).get("ply")) || 0,
+            historical
+              ? Number(new URLSearchParams(location.search).get("ply")) || 0
+              : Math.min(16, games[0].moves.length - 1),
           ),
         ),
       ),
@@ -962,7 +988,7 @@ function Replay({ games, catalog, historical = false }) {
     [flip, F] = useState(false),
     [frames, B] = useState(null),
     [positions, D] = useState(null),
-    [hits, H] = useState([]),
+    [hits, H] = useState<Hit[]>([]),
     [which, W] = useState(0),
     [next, N] = useState(false),
     [err, E] = useState("");
@@ -982,23 +1008,44 @@ function Replay({ games, catalog, historical = false }) {
     };
   }, [g]);
   function change(n) {
+    query.current++;
+    busy(false);
     P(n);
     H([]);
     W(0);
     N(false);
     if (historical && n === g.moves.length) log("full_replay", g.slug);
   }
-  async function search() {
+  const searchWorker = React.useRef<Worker>(null),
+    query = React.useRef(0);
+  const [searching, busy] = useState(false);
+  useEffect(() => () => searchWorker.current?.terminate(), []);
+  function search() {
+    E("");
+    busy(true);
     try {
-      const data = positions || (await json("positions"));
-      D(data);
-      let list = nearest(frames[ply], data);
-      H(list);
-      W(0);
-      N(false);
-      log("historical_match_viewed", list[0]?.slug);
+      const worker = (searchWorker.current ??= new Worker("/retrieve.js"));
+      worker.onerror = () => {
+        busy(false);
+        E("Position search unavailable. Try reloading.");
+      };
+      worker.onmessage = ({ data }) => {
+        if (data.id !== query.current) return;
+        busy(false);
+        if (data.error) {
+          E("Unable to load position index. Try again.");
+          return;
+        }
+        D(data.positions);
+        H(data.hits);
+        W(0);
+        N(false);
+        log("historical_match_viewed", data.hits[0]?.slug);
+      };
+      worker.postMessage({ fen: frames[ply], id: ++query.current });
     } catch {
-      E("Unable to load position index.");
+      busy(false);
+      E("This browser could not start position search.");
     }
   }
   return (
@@ -1013,6 +1060,15 @@ function Replay({ games, catalog, historical = false }) {
         <p>
           {g.year} · {g.sides[0].opening} · {g.result} ·{" "}
           <a href={g.source}>Score source</a>
+          {g.license && (
+            <>
+              {" "}
+              · Lichess broadcast, adapted under{" "}
+              <a href="https://creativecommons.org/licenses/by-sa/4.0/">
+                CC BY-SA 4.0
+              </a>
+            </>
+          )}
         </p>
       ) : (
         <select
@@ -1060,9 +1116,23 @@ function Replay({ games, catalog, historical = false }) {
               <button onClick={() => F(!flip)}>Flip boards</button>
             </div>
             {!historical && (
-              <button className="primary" onClick={search}>
-                Find historical positions
-              </button>
+              <>
+                {ply < 6 && (
+                  <p>
+                    Play at least three moves per side to look beyond the
+                    starting position.
+                  </p>
+                )}
+                <button
+                  className="primary"
+                  disabled={ply < 6 || searching}
+                  onClick={search}
+                >
+                  {searching
+                    ? "Comparing positions…"
+                    : "Find historical positions"}
+                </button>
+              </>
             )}
             <Engine
               key={index + "-" + ply}
@@ -1097,8 +1167,8 @@ function Replay({ games, catalog, historical = false }) {
                   ))}
                 </select>
                 <p>
-                  Similar positions can require different moves. The historical
-                  move is not advice for your game.
+                  {hit.reason} Similar positions can require different moves.
+                  The historical move is not advice for your game.
                 </p>
                 <div className="flex">
                   <button onClick={() => N(!next)}>
@@ -1139,7 +1209,7 @@ function Replay({ games, catalog, historical = false }) {
 const source =
   "https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f";
 const engineCache = new Map();
-function Engine({ frames, ply, games }) {
+export function Engine({ frames, ply, games }) {
   const [depth, D] = useState(8),
     [status, S] = useState(""),
     [results, R] = useState([]),
@@ -1270,6 +1340,17 @@ function Engine({ frames, ply, games }) {
         )}
       </div>
       <p role="status">{status}</p>
+      {results[0]?.cp != null && (
+        <div className="evaluation">
+          White evaluation · {results[0].text}
+          <meter
+            min="-1000"
+            max="1000"
+            aria-label="White evaluation in centipawns"
+            value={results[0].cp}
+          />
+        </div>
+      )}
       {results.map(({ i, j, text, best, cp, mate }, n) => {
         let prev = results[n - 1];
         return (

@@ -21,28 +21,6 @@ for (const f of "404 404.html about archive.json bookmarks challenges collection
 ))
   fs.cpSync(f, "dist/" + f, { recursive: true });
 const read = (f) => fs.readFileSync(f, "utf8");
-let bundle = read("site.js");
-function patch(a, b) {
-  if (!bundle.includes(a)) throw Error(a);
-  bundle = bundle.replace(a, () => b);
-}
-patch("if(Me){i(f.slice", "if(Me){if(I>0)return;i(f.slice");
-patch("n(u+1),u+1", 'P(""),xe([]),ca(null),n(u+1),u+1');
-
-patch(
-  "let ee={outcome:I",
-  'if(I!=="Revealed")su("challenge_solved",e);let ee={outcome:I',
-);
-patch("if(pe){let j=ib", 'if(pe){su("challenge_attempted",e);let j=ib');
-patch(
-  "(0,mb.hydrateRoot)(document",
-  'window.QF={React:h.default,root:mb.createRoot,Board:kp,colors:cb};document.body.dataset.study?mb.createRoot(document.querySelector("#root")).render(h.default.createElement(Pb,{path:document.body.dataset.path})):(0,mb.hydrateRoot)(document',
-);
-
-patch(
-  "r(Math.floor(Date.now()/864e5))",
-  "(window.mountStudy?.(),r(Math.floor(Date.now()/864e5)))",
-);
 for (let [path, title] of Object.entries({
   profile: "My Profile",
   "for-you": "For You",
@@ -66,7 +44,7 @@ fs.writeFileSync(
   read("style.css") + "\n" + read("src/study.css"),
 );
 await build({
-  entryPoints: ["src/app.tsx", "src/worker.ts"],
+  entryPoints: ["src/main.tsx", "src/worker.ts", "src/retrieve.ts"],
   define: { USE_PROXY: JSON.stringify(process.env.QF_PROXY === "1") },
   external: ["/replay.js"],
   bundle: true,
@@ -74,7 +52,7 @@ await build({
   outdir: "dist",
   target: "es2022",
 });
-fs.writeFileSync("dist/site.js", read("dist/app.js") + "\n" + bundle);
+fs.renameSync("dist/main.js", "dist/site.js");
 await build({
   entryPoints: ["src/replay.ts"],
   bundle: true,
@@ -91,3 +69,22 @@ for (const f of [
     .map((x) => "src/" + x),
 ])
   fs.copyFileSync("node_modules/stockfish/" + f, "dist/" + f.split("/").at(-1));
+await build({
+  entryPoints: ["src/prerender.tsx"],
+  outfile: ".cache/home.mjs",
+  packages: "external",
+  platform: "node",
+  format: "esm",
+  bundle: true,
+  external: ["/replay.js"],
+});
+const { home } = await import("./.cache/home.mjs");
+const shell = read("index.html").split('<div id="root">')[0];
+fs.writeFileSync(
+  "dist/index.html",
+  shell +
+    '<div id="root">' +
+    home +
+    '</div><script src="/site.js"></script></body></html>',
+);
+await import("./release.mjs");

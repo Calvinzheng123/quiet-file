@@ -10,7 +10,7 @@ import { chessCom } from "../src/api.ts";
 import { Chess } from "chess.js";
 const a = catalog.slice(0, 20).map((g) => g.sides[0]);
 test("gate masters and users", () => {
-  assert.equal(masters(catalog).length, 11);
+  assert.equal(masters(catalog).length, 36);
   assert.equal(twins(a.slice(0, 2), catalog).length, 0);
   const matches = twins(a, catalog);
   assert.equal(matches.length, 5);
@@ -104,4 +104,13 @@ test("single color does not get a perfect novelty-only score for the absent side
   let pick = rank([a[0]], [game])[0];
   assert.equal(pick.components.opening, 0);
   assert.ok(pick.score < 1);
+});
+import { recommend } from "../src/model.ts";
+test("seeded recommendations ignore row order and rotate with feedback", () => {
+  const ids = (input, feedback = {}, recent = []) =>
+    recommend([], input, feedback, [], 5, "", 9, recent).map((x) => x.g.slug);
+  const list = ids(catalog);
+  assert.deepEqual(ids([...catalog].reverse()), list);
+  assert.ok(!ids(catalog, { [list[0]]: "Not interested" }).includes(list[0]));
+  assert.notDeepEqual(ids(catalog, {}, list), list);
 });

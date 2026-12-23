@@ -10,10 +10,10 @@ export type Row = {
   rated: boolean;
   end_time: number;
 };
-export type MonthEntry={ fetchedAt:number; closed:boolean; games:Row[] }
-export type ArchiveCache=Record<string,MonthEntry>
+export type MonthEntry = { fetchedAt: number; closed: boolean; games: Row[] };
+export type ArchiveCache = Record<string, MonthEntry>;
 export type Options = {
-  fullRefresh?:boolean;
+  fullRefresh?: boolean;
   name: string;
   limit: number;
   speed: string;
@@ -67,7 +67,8 @@ export const chessCom: Provider = async (
         return res.json().catch(() => {
           throw Error("Invalid JSON from Chess.com");
         });
-      if(res?.status===403)throw Error("Chess.com declined this request. Use Import PGN instead.")
+      if (res?.status === 403)
+        throw Error("Chess.com declined this request. Use Import PGN instead.");
       if (res?.status === 404)
         throw Error(path ? "Archive unavailable" : "Profile not found");
       const rate = res?.status === 429;
@@ -126,49 +127,66 @@ export const chessCom: Provider = async (
           /^\d{4}\/(0[1-9]|1[012])$/.test(x.slice(base.length + 7)),
       ),
   );
-  const rows = new Map<string,Row>()
-  const cache:ArchiveCache={}
-  const now=Date.now(), prefix='chess.com:'+name+':'
-  const newestFirst=[...new Set<string>(list.map(x=>x.slice(-7)))].sort().reverse()
-  for(const month of newestFirst){
-    const key=prefix+month, entry=old?.[key]
-    const [year,m]=month.split('/').map(Number)
+  const rows = new Map<string, Row>();
+  const cache: ArchiveCache = {};
+  const now = Date.now(),
+    prefix = "chess.com:" + name + ":";
+  const newestFirst = [...new Set<string>(list.map((x) => x.slice(-7)))]
+    .sort()
+    .reverse();
+  for (const month of newestFirst) {
+    const key = prefix + month,
+      entry = old?.[key];
+    const [year, m] = month.split("/").map(Number);
     // Upstream data may trail UTC midnight by a day.
-    const closedAt=Date.UTC(year,m,2)
-    if(!fullRefresh && entry?.closed===true && Number.isSafeInteger(entry.fetchedAt) &&
-      entry.fetchedAt>=closedAt && entry.fetchedAt<=now && now-entry.fetchedAt<90*86400000 &&
-      Array.isArray(entry.games)&&(entry.games.length||now-entry.fetchedAt<86400000) &&entry.games.every(validRow))cache[key]=entry
+    const closedAt = Date.UTC(year, m, 2);
+    if (
+      !fullRefresh &&
+      entry?.closed === true &&
+      Number.isSafeInteger(entry.fetchedAt) &&
+      entry.fetchedAt >= closedAt &&
+      entry.fetchedAt <= now &&
+      now - entry.fetchedAt < 90 * 86400000 &&
+      Array.isArray(entry.games) &&
+      (entry.games.length || now - entry.fetchedAt < 86400000) &&
+      entry.games.every(validRow)
+    )
+      cache[key] = entry;
   }
-  for(const month of newestFirst){
-    signal.throwIfAborted()
-    const key=prefix+month
-    progress("Retrieving recent games · "+month)
-    let games=month===newestFirst[0]?undefined:cache[key]?.games
-    if(!games){
-      const raw=(await get("/games/"+month) as Month)?.games
-      check(Array.isArray(raw))
-      games=[]
-      for(const g of raw){
-        check(typeof g?.rules==='string')
-        if(g.rules!=='chess'||!g.end_time)continue
-        check(validRow(g))
-        if(speeds.includes(g.time_class)){
-          const {url,pgn,rules,time_class,rated,end_time}=g
-          games.push({url,pgn,rules,time_class,rated,end_time})
+  for (const month of newestFirst) {
+    signal.throwIfAborted();
+    const key = prefix + month;
+    progress("Retrieving recent games · " + month);
+    let games = month === newestFirst[0] ? undefined : cache[key]?.games;
+    if (!games) {
+      const raw = ((await get("/games/" + month)) as Month)?.games;
+      check(Array.isArray(raw));
+      games = [];
+      for (const g of raw) {
+        check(typeof g?.rules === "string");
+        if (g.rules !== "chess" || !g.end_time) continue;
+        check(validRow(g));
+        if (speeds.includes(g.time_class)) {
+          const { url, pgn, rules, time_class, rated, end_time } = g;
+          games.push({ url, pgn, rules, time_class, rated, end_time });
         }
       }
-      const [year,m]=month.split('/').map(Number)
-      cache[key]={fetchedAt:now,closed:now>=Date.UTC(year,m,2),games}
+      const [year, m] = month.split("/").map(Number);
+      cache[key] = {
+        fetchedAt: now,
+        closed: now >= Date.UTC(year, m, 2),
+        games,
+      };
     }
-    for(const g of games){
-      if((!speed||speed===g.time_class)&&(!rated||g.rated)){
-        const id=g.url.split(/[?#]/)[0].replace(/\/$/,'')
-        if(!rows.has(id))rows.set(id,g)
+    for (const g of games) {
+      if ((!speed || speed === g.time_class) && (!rated || g.rated)) {
+        const id = g.url.split(/[?#]/)[0].replace(/\/$/, "");
+        if (!rows.has(id)) rows.set(id, g);
       }
     }
-    if(rows.size>=limit)break
+    if (rows.size >= limit) break;
   }
-  signal.throwIfAborted()
+  signal.throwIfAborted();
   return {
     rows: [...rows.values()]
       .sort((a, b) => b.end_time - a.end_time)
@@ -178,6 +196,16 @@ export const chessCom: Provider = async (
   };
 };
 
-function validRow(g:Row):boolean{
-return g?.rules==='chess'&&Number.isSafeInteger(g.end_time)&&g.end_time>0&&typeof g.url==='string'&&!!g.url&&typeof g.pgn==='string'&&!!g.pgn&&typeof g.rated==='boolean'&&typeof g.time_class==='string'
+function validRow(g: Row): boolean {
+  return (
+    g?.rules === "chess" &&
+    Number.isSafeInteger(g.end_time) &&
+    g.end_time > 0 &&
+    typeof g.url === "string" &&
+    !!g.url &&
+    typeof g.pgn === "string" &&
+    !!g.pgn &&
+    typeof g.rated === "boolean" &&
+    typeof g.time_class === "string"
+  );
 }

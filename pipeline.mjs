@@ -12,7 +12,7 @@ const names = {
 };
 function normalize(n) {
   const [last, first] = n.split(", ");
-  return names[last] || (first ? first + " " + last : n);
+  return (first && names[last] && last!=="Tal" ? names[last] : n==="Tal, Mihail"?"Mikhail Tal":null) || (first ? first + " " + last : n);
 }
 const catalog = [],
   positions = {},
@@ -37,6 +37,10 @@ function add(raw, file, g) {
   });
   let year = g?.year || Number(h.Date.slice(0, 4)),
     slug = g?.slug || "match-" + year + "-" + h.Round.replace(/[^\d.]/g, "");
+  if(h.GameURL){
+   if(!/^https:\/\/lichess.org\/broadcast\/[\w/-]+$/.test(h.GameURL))throw Error('Invalid game source')
+   slug='broadcast-'+h.GameURL.split('/').slice(-2).join('-')
+  }
   if (positions[slug])
     slug += "-" + normalize(h.White).split(" ").at(-1).toLowerCase();
   positions[slug] = history.map((m) =>
@@ -47,9 +51,9 @@ function add(raw, file, g) {
   catalog.push({
     slug,
     year,
-    white: g?.white || normalize(h.White),
-    black: g?.black || normalize(h.Black),
-    source: g?.source || "https://www.pgnmentor.com/events/WorldChamp" + file,
+    white: g?.white || (h.GameURL?broadcastName(h.White):normalize(h.White)),
+    black: g?.black || (h.GameURL?broadcastName(h.Black):normalize(h.Black)),
+    license:h.GameURL?"CC BY-SA 4.0":undefined, source: h.GameURL || g?.source || "https://www.pgnmentor.com/events/WorldChamp" + file,
     event: g?.event || h.Event + " · round " + h.Round,
     result: h.Result,
     sides,
@@ -91,3 +95,8 @@ console.log(
   report.rejected.length,
   "excluded",
 );
+
+function broadcastName(name){
+ if(/^(Tan, Zhongyi|Wei, Yi|Lei, Tingjie|Ju, Wenjun|Ding, Liren|Wang,|Zhu,|Lu,|Yu,|Bu,|Xu,|Li,|Zhao,)/.test(name))return name.replace(',','')
+ return name.split(', ').reverse().join(' ')
+}

@@ -147,3 +147,94 @@ nav {
 .study .join p.muted {
   line-height: 1.6;
 }
+.hero h1 {
+  font-size: clamp(56px, 6.6vw, 88px);
+  line-height: 1.02;
+}
+.hero em {
+  display: block;
+  font-size: 0.9em;
+}
+.hero .actions {
+  flex-wrap: wrap;
+}
+.hero .actions > a:last-child {
+  color: var(--a);
+}
+.hero .outline {
+  color: var(--m);
+}
+.twin h3 {
+  font-size: clamp(30px, 3vw, 40px);
+}
+.twin .bar {
+  max-width: 500px;
+}
+.twin p {
+  margin: 8px 0;
+}
+.study .row {
+  padding: 17px 0;
+}
+.study label:has(input[type="checkbox"]) {
+  margin: 6px 0;
+}
+.study .join .flex label:has(input[type="checkbox"]) {
+  margin: 0;
+}
+.study .row h3 a {
+  color: #f4eee2;
+}
+.study .row h3 a:hover {
+  color: var(--a);
+}
+.study .row p {
+  margin: 9px 0 16px;
+}
+.study .join summary {
+  font-weight: 600;
+}
+:focus-visible {
+  outline: 2px solid var(--g);
+  outline-offset: 4px;
+}
+@media (max-width: 800px) {
+  .hero h1 {
+    font-size: clamp(28px, 7.8vw, 46px);
+  }
+  .hero em {
+    display: inline;
+    font-size: 1em;
+    margin: 0;
+  }
+  .hero p {
+    font-size: 18px;
+  }
+  .hero .actions {
+    gap: 8px;
+  }
+  .hero .actions a {
+    font-size: 14px;
+    padding: 10px;
+  }
+  .hero .actions a:last-child {
+    padding: 4px;
+  }
+  .hero .left {
+    max-width: 455px;
+  }
+  .study .join {
+    padding: 18px;
+  }
+  .study .join h2 {
+    font-size: 30px;
+  }
+}
+.evaluation meter {
+  width: 100%;
+  display: block;
+  height: 1.3rem;
+}
+main:has([data-puzzle="active"]) .story {
+  display: none;
+}
