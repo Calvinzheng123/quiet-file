@@ -1,0 +1,10 @@
+name = "quiet-public-games"
+main = "proxy.mjs"
+compatibility_date = "2025-05-01"
+workers_dev = false
+[vars]
+SITE_ORIGIN = "https://example.org"
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1203"
+simple = { limit = 30, period = 60 }

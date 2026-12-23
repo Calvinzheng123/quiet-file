@@ -1,0 +1,62 @@
+const dimensions={length:20,checks:5,development:2,center:2,control:3,shield:2,isolated:2,doubled:2,pair:1,balance:4,queenEarly:1,endgame:1,queens:40,open:2,castle:7}
+const mean=(a,k)=>{const b=a.filter(x=>Number.isFinite(x[k]));return b.length?b.reduce((s,x)=>s+x[k],0)/b.length:null}
+const share=(a,b,k)=>a.filter(x=>x[k]===b[k]).length/a.length
+function vector(a){return Object.fromEntries(Object.keys(dimensions).map(k=>[k,mean(a,k)]))}
+function similarity(v,g,keys=Object.keys(dimensions)){
+const scores=keys.filter(k=>v[k]!=null&&g[k]!=null).map(k=>Math.exp(-Math.abs(v[k]-g[k])/dimensions[k]))
+return scores.length?scores.reduce((x,y)=>x+y)/scores.length:null
+}
+export function masters(catalog){
+const groups=new Map()
+for(let g of catalog.filter(g=>!g.title&&!/Rapid/i.test(g.event)))for(let [i,name] of [g.white,g.black].entries()){
+let list=groups.get(name)||[]
+list.push({...g.sides[i],slug:g.slug,opponent:i?g.white:g.black})
+groups.set(name,list)}
+return [...groups].filter(([,a])=>a.length>=20&&new Set(a.map(x=>x.opponent)).size>=2&&['w','b'].every(c=>a.filter(x=>x.color===c).length>=6))
+}
+export function twins(a,catalog){
+if(a.length<10)return []
+return masters(catalog).map(([name,b])=>{
+let score=0
+for(let c of ['w','b']){
+const own=a.filter(x=>x.color===c),other=b.filter(x=>x.color===c)
+if(!own.length)continue
+let overlap=0
+for(let k of ['direction','opening','first']){
+for(let value of new Set(own.map(x=>x[k])))overlap+=Math.min(share(own,{[k]:value},k),share(other,{[k]:value},k))/3
+}
+score+=own.length/a.length*(.75*similarity(vector(own),vector(other))+.25*overlap)}
+const v=vector(a),w=vector(b)
+const facts=Object.keys(dimensions).filter(k=>v[k]!=null&&w[k]!=null).sort((x,y)=>similarity(v,w,[y])-similarity(v,w,[x]))
+return {name,score,b,facts:[facts[0],facts.at(-1)].map(k=>[k,v[k],w[k]]),shared:b.find(x=>a.some(y=>x.opening===y.opening&&x.color===y.color))}
+}).sort((x,y)=>y.score-x.score).slice(0,5)
+}
+export const weights={opening:.25,tactics:.2,position:.2,style:.15,difficulty:.1,novelty:.1}
+export const era=g=>g.year<1886?0:g.year<1945?1:g.year<1972?2:g.year<1997?3:4
+const theme=g=>g.tags?.[0]||(g.sides.some(f=>f.double)?'Double check':g.sides.some(f=>f.endgame)?'Endgame':'Middlegame')
+export function redundancy(g,h){return (+[g.white,g.black].some(n=>n===h.white||n===h.black)+ +(g.sides[0].opening===h.sides[0].opening)+ +(theme(g)===theme(h)))/3}
+export function rank(a,catalog,feedback={},matches=[],k=6,diverse=true,weightsIn=weights){
+const liked=catalog.filter(g=>['More like this','Save for later'].includes(feedback[g.slug])),less=catalog.filter(g=>feedback[g.slug]==='Less like this')
+const known=new Set(catalog.filter(g=>feedback[g.slug]).map(era))
+const profiles=['w','b'].map(c=>{let b=a.filter(x=>x.color===c);return {b,v:vector(b)}})
+let pool=catalog.filter(g=>!['Already studied','Not interested','Less like this'].includes(feedback[g.slug])).map(g=>{
+const master=matches.find(m=>[g.white,g.black].includes(m.name))
+return g.sides.map((x,i)=>{
+const {b,v}=profiles[i],n=b.filter(y=>y.opening===x.opening).length
+const components={opening:b.length?n/b.length:null,tactics:b.length?similarity(v,x,['checks']):null,position:similarity(v,x,['center','isolated','doubled','pair','control','shield']),style:master?.score??similarity(v,x),difficulty:g.level&&b.length?+(g.level===(b.length<10?'Introductory':'Intermediate')):null,novelty:+!known.has(era(g))}
+let sum=0,total=0
+for(const [key,w] of Object.entries(weightsIn))if(components[key]!=null){sum+=components[key]*w;total+=w}
+const affinity=list=>Math.max(0,...list.map(h=>redundancy(g,h)))
+const score=(total?sum/total:0)+.18*(affinity(liked)-affinity(less))
+const reason=n?x.opening+' in '+n+' of your '+b.length+' games as '+(i?'Black':'White'):master?'Featuring '+master.name:affinity(liked)?'Shares a player, theme or opening with a saved or liked game':b.length?'Checks by '+(i?'Black':'White')+' · '+x.checks+' here, '+v.checks.toFixed(1)+' in your games on average':g.title?'Guided challenge · '+g.level:'Explore '+g.year+' · '+theme(g)
+return {g,score,reason,components}
+}).sort((x,y)=>y.score-x.score)[0]})
+let selected=[]
+while(pool.length&&selected.length<k){
+let best=-Infinity,index=0
+pool.forEach((x,i)=>{const penalty=diverse?.36*Math.max(0,...selected.map(y=>redundancy(x.g,y.g))):0
+if(x.score-penalty>best){index=i;best=x.score-penalty}})
+selected.push(...pool.splice(index,1))
+}
+return selected
+}

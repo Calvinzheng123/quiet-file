@@ -14,7 +14,7 @@ const pawns=pieces.filter(p=>p.type==='p'),files=Array(8).fill(0)
 const mine=pawns.filter(p=>p.color===c)
 const file=p=>p.square.charCodeAt(0)-97
 mine.forEach(p=>files[file(p)]++)
-const center=['d4','e4','d5','e5']
+const center:import('chess.js').Square[]=['d4','e4','d5','e5']
 const value={p:1,n:3,b:3,r:5,q:9,k:0}
 const king=ours.find(p=>p.type==='k')
 return {islands:files.filter((n,i)=>n&&!files[i-1]).length,doubled:files.reduce((s,n)=>s+Math.max(0,n-1),0),

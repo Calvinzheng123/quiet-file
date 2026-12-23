@@ -11,11 +11,11 @@ async function get(path:string){
 for(let i=0;;i++){
 signal.throwIfAborted()
 let res:Response|undefined
-try{res=await fetch(base+path,{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),credentials:'omit',referrerPolicy:'no-referrer'})}catch{signal.throwIfAborted()}
+try{res=await fetch((typeof USE_PROXY!=="undefined"&&USE_PROXY?"/public-chess/"+name:base)+path,{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),credentials:'omit',referrerPolicy:'no-referrer'})}catch{signal.throwIfAborted()}
 if(res?.ok)return res.json().catch(()=>{throw Error("Invalid JSON from Chess.com")})
 if(res?.status===404)throw Error(path?'Archive unavailable':'Profile not found')
 const rate=res?.status===429
-const delay=Math.max(1000*2**i,Number(res?.headers.get('Retry-After'))*1000||0)
+const retry=res?.headers.get('Retry-After');const delay=Math.max(1000*2**i,Number(retry)*1000||Date.parse(retry||'')-Date.now()||0)
 if(i>=2||delay>30000||(res&&!rate&&res.status<500))throw Error(rate?'Rate limited. Try again later.':'Cannot reach Chess.com. Check your connection or import PGN.')
 progress(rate?'Rate limited · waiting to retry':'Connection interrupted · retrying')
 await new Promise<void>((resolve,reject)=>{let id=setTimeout(resolve,delay);signal.addEventListener('abort',()=>{clearTimeout(id);reject(signal.reason)},{once:true})})

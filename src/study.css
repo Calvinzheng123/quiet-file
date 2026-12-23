@@ -21,3 +21,14 @@ nav{gap:16px;font-size:14px}
 .study [aria-pressed=true]{border-color:var(--g);color:var(--g)}
 .study .diagram{aspect-ratio:1;max-width:520px}
 @media(max-width:800px){.study .columns{grid-template-columns:1fr;gap:16px}.study .join .flex>*{width:100%}.study h1{font-size:38px}.study{margin:20px auto}}
+.study label:has(input[type=checkbox]){display:flex;align-items:center;gap:9px;min-height:44px}
+.study input[type=checkbox]{min-height:20px;width:20px;accent-color:var(--a)}
+.study .join .flex{align-items:end}
+.study .columns{column-gap:4%;row-gap:16px}
+.study .buttons{gap:6px}
+.study summary{line-height:1.5}
+.study .diagram{width:100%}
+.study .join details{padding:12px 0}
+.study .join input[type=file]{width:100%}
+.study .join a{display:inline-block;padding:10px 0}
+.study .join p.muted{line-height:1.6}

@@ -1,0 +1,60 @@
+import {chromium} from 'playwright'
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+const b=await chromium.launch({channel:'chrome'}),p=await b.newPage({viewport:{width:1280,height:900}})
+const errors=[]
+p.on('pageerror',e=>errors.push(e.message+' '+e.stack.slice(0,120)))
+p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,200))})
+p.on('response',r=>{if(r.status()>=400)errors.push(r.url())})
+const wait=()=>p.waitForTimeout(320)
+p.setDefaultTimeout(8000)
+fs.mkdirSync('screens',{recursive:true})
+async function go(url){await p.goto('http://127.0.0.1:8045'+url);await wait()}
+async function shot(name){await p.screenshot({path:'screens/'+name+'.png'})}
+const click=s=>p.getByText(s,{exact:true}).first().click()
+try{
+await go('/')
+await shot('home')
+await p.locator('#connect').scrollIntoViewIfNeeded()
+await shot('onboarding')
+await go('/profile/');await shot('empty')
+await p.locator('input[placeholder]').fill('!')
+await click('Analyze my games');await shot('error')
+await p.locator('input[type=file]').setInputFiles('data/1985.pgn')
+await p.locator('input[placeholder]').fill('Karpov, Anatoly')
+await click('Analyze my games')
+await shot('progress')
+await p.getByText(/24 of 24/).waitFor()
+await wait();await shot('profile')
+await go('/for-you/');await shot('for-you')
+await click('More like this')
+await go('/chess-dna/');await shot('dna')
+await p.getByText('Download anonymous PNG').waitFor()
+await go('/positions/')
+await p.locator('input[type=range]').press('ArrowRight')
+await click('Find historical positions')
+await p.getByText('Exact position').waitFor()
+await shot('comparison')
+await click('Analyze with Stockfish')
+await click('Run Stockfish')
+await p.getByText(/Analysis complete/).waitFor({timeout:30000})
+console.log('Engine',await p.locator('details').last().innerText())
+await go('/library/?game=match-1985-1');await shot('score')
+await go('/profile/');p.once('dialog',d=>d.accept());await click('Delete my data');await wait();await p.getByText('Analyze my games').waitFor()
+for(const width of [360,375,390,430,768,1280,1440,1920]){
+await p.setViewportSize({width,height:width<800?844:960})
+for(let url of ['/','/games/','/games/reti-tartakower-1910/','/games/reti-tartakower-1910/?mode=challenge','/profile/','/library/','/collections/']){
+await go(url)
+const overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
+if(overflow>1)errors.push([width,url,overflow])
+if(width===390||width===1440)await shot(width+'-'+(url.split('/')[1]||'home')+(url.includes('mode')?'challenge':url.includes('reti')?'viewer':''))
+if(width===390&&url==='/'){await p.getByLabel('Menu').click();await shot('mobile-nav')}
+}
+console.log('width',width,errors.length)
+}
+await go('/games/reti-tartakower-1910/?mode=challenge')
+for(let s of ['d3','d8'])await p.locator('.board [data-square="'+s+'"]').first().click()
+await wait();console.log((await p.locator('.viewer').innerText()).slice(-280))
+assert.match(await p.locator('.viewer').innerText(),/Solved|correct/i)
+}finally{console.log('Errors',errors.slice(0,10));await b.close()}
+assert.equal(errors.length,0)
