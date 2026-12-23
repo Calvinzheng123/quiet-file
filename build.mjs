@@ -16,7 +16,7 @@ if (
   )
 )
   execFileSync("npm", ["run", "data"], { stdio: "inherit" });
-for (const f of "404 404.html about archive.json bookmarks challenges collections daily games icon.svg images index.html inter.txt inter.woff2 pgn pieces.txt play players robots.txt".split(
+for (const f of "404.html about archive.json bookmarks challenges collections daily games icon.svg images index.html inter.txt inter.woff2 pgn pieces.txt play players robots.txt".split(
   " ",
 ))
   fs.cpSync(f, "dist/" + f, { recursive: true });

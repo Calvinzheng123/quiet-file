@@ -1,16 +1,13 @@
 # Static deployment
-The local build requires no hosted backend. Estimated incremental hosting charge is $0 within [Cloudflare Pages Free limits](https://developers.cloudflare.com/pages/platform/limits/) of 500 builds per month, 20,000 files and 25 MiB per asset. This build has 112 files including an optional offline analysis output, roughly 20 MB total, with its largest file below 7 MiB. Custom domains may cost extra. Do not publish before clearing the launch checklist.
+The local build requires no hosted backend. Estimated incremental hosting charge is $0 within [Cloudflare Pages Free limits](https://developers.cloudflare.com/pages/platform/limits/) of 500 builds per month, 20,000 files and 25 MiB per asset. The clean release has 114 files totaling about 28 MB. The largest asset is the roughly 7.7 MiB position index. release.mjs rejects files over 25 MiB. No custom domain or paid plan is needed.
 
-1. Use Node 22.14 and npm ci in a clean checkout. Run npm run data followed by npm run validate. Start npm run dev and in a second terminal run npm run browser and npm run live.
-2. After explicit authorization, follow [Cloudflare Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/). Run the following in the checkout, selecting a unique project name if needed.
+## Preferred Git deployment
+1. After clearing distribution rights and verifying CI, sign in at [Cloudflare](https://dash.cloudflare.com/), select Workers & Pages, Create application, Pages and Connect to Git. Choose the free plan. Grant the GitHub installation access only to Calvinzheng123/quiet-file.
+2. Choose quiet-file if available, then quiet-file-chess, quietfilechess, playquietfile or quietfile-app. Production branch main, framework None, repository root, build command npm run build, output dist. The [build image](https://developers.cloudflare.com/pages/configuration/build-image/) reads .node-version (22.14.0). The normal npm install includes dev dependencies. No API token is needed in the repository.
+3. Do not deploy the old main snapshot. Keep production deployments disabled during preview setup. If setup would publish main immediately, stop before saving and use an existing Git-integrated preview project or wait for verified merge approval. Select feature/production-launch for a preview. The build derives the origin from CF_PAGES_URL or an explicit SITE_URL. Set production SITE_URL to the final assigned HTTPS origin.
+4. On the actual preview run TEST_ORIGIN=https://ACTUAL-PREVIEW-HOST ENGINE=chromium npm run engines. Check PGNs, social assets, CSP, Stockfish, privacy, mobile challenge links, sitemap, refresh and the custom 404 manually. Only after verifying the preview and required checks should the approved branch be merged and main deployments enabled. Repeat checks at the production address. Roll back using the prior verified Pages deployment.
 
-```sh
-npx wrangler login
-npx wrangler pages project create quiet-file --production-branch main
-npx wrangler pages deploy dist --project-name quiet-file --branch main
-```
-
-3. Serve at the origin root with directory indexes, HTTPS and application/wasm. Never upload the repository root. Check /profile/, /library/, /positions/, a bookmarked story and engine loading. Keep previous deployment available for rollback. Repeat only the deploy command for future verified builds.
+[Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) supports automatic production builds. A newly created [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) project cannot later switch to native Git integration. For an already approved existing project with production branch main, an authenticated operator can preview with npx wrangler pages deploy dist --project-name PROJECT --branch feature/production-launch after building with SITE_URL set. Do not publish the repository root.
 
 ## Optional relay
 Only after provider access is cleared, configure an existing Cloudflare-managed hostname on Pages. Copy wrangler.example.toml to a local configuration, set SITE_ORIGIN to the exact HTTPS origin and assign a unique rate limit namespace. Add a top-level routes array for only the hostname's /public-chess/* path with the matching zone_name. Keep workers_dev disabled. Deploy with npx wrangler deploy --config wrangler.toml after approval, build using QF_PROXY=1 npm run build and publish that dist. Confirm the UI discloses the relay. Test invalid routes, 429s, upstream failures and the four endpoints. The relay was unit tested only. A relay cannot guarantee upstream access.
