@@ -1,0 +1,7 @@
+# Remaining work
+1. Recover original React source and replace the guarded bundle edits. Expand automated drag, variation, underpromotion and touch tests. The new archive replay uses a slider and move list. Full exploration and challenge tools remain in the editorial viewer.
+2. Confirm live public API access. Test cache expiry, monthly archive corrections and browser storage eviction. Add Lichess using the provider interface.
+3. Independently cross-check dates, sources and score completeness. Add broader tournament samples including Judit Polgár, Nimzowitsch and Rubinstein, and licensed portraits. Current title-match cohorts have strong opponent and era bias.
+4. Add calibrated time-control and opponent stratification, uncertainty intervals and prospective evaluation with consent. Split candidate retrieval into indexed channels when full scan becomes expensive. Add explicit learning objectives and personalized collection ranking. Existing feedback acts at game level.
+5. Extend position retrieval with an inverted position index, material and activity filters. Improve long-game analysis by retaining repetition and halfmove history. Add forced-move-aware reviews, validated tactical motifs and an optional evaluation bar. The current engine gives local scores and candidate moves only.
+6. Add reliable deadline and timeout statistics, phase-specific clocks and engine-linked decision time. Current clocks require complete standard annotations. Improve accessibility of charts and add reliable rating history.

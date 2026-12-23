@@ -1,34 +1,149 @@
-nav{gap:16px;font-size:14px}
-.study{margin:38px auto;overflow-wrap:anywhere}
-.study section,.study details,.study .row{border-top:1px solid var(--b);padding:20px 0}
-.study h2{margin:16px 0 20px}
-.study h3{line-height:1.18}
-.study a,.study summary{color:var(--a)}
-.study .bar{height:6px;background:#263939;margin:10px 0 14px}
-.study .bar div{background:var(--a);height:100%}
-.study .flex{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0}
-.study .columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4%}
-.study .primary{color:#101e20;background:#e7bb75;font-weight:600}
-.study label{display:grid;gap:6px;color:var(--m);font-size:14px}
-.study input,.study select{max-width:100%}
-.study .join{padding:clamp(20px,4vw,44px);background:#112023;border-left:3px solid var(--g)}
-.study .join h2{max-width:23ch}
-.study .join p{margin:12px 0}
-.study .muted{font-size:14px}
-.study .alert{color:#ffd599}
-.study input[type=range]{width:100%;padding:0;accent-color:var(--a)}
-.study .buttons button{padding:7px 10px;font-size:13px}
-.study [aria-pressed=true]{border-color:var(--g);color:var(--g)}
-.study .diagram{aspect-ratio:1;max-width:520px}
-@media(max-width:800px){.study .columns{grid-template-columns:1fr;gap:16px}.study .join .flex>*{width:100%}.study h1{font-size:38px}.study{margin:20px auto}}
-.study label:has(input[type=checkbox]){display:flex;align-items:center;gap:9px;min-height:44px}
-.study input[type=checkbox]{min-height:20px;width:20px;accent-color:var(--a)}
-.study .join .flex{align-items:end}
-.study .columns{column-gap:4%;row-gap:16px}
-.study .buttons{gap:6px}
-.study summary{line-height:1.5}
-.study .diagram{width:100%}
-.study .join details{padding:12px 0}
-.study .join input[type=file]{width:100%}
-.study .join a{display:inline-block;padding:10px 0}
-.study .join p.muted{line-height:1.6}
+nav {
+  gap: 16px;
+  font-size: 14px;
+}
+.study {
+  margin: 38px auto;
+  overflow-wrap: anywhere;
+}
+.study section,
+.study details,
+.study .row {
+  border-top: 1px solid var(--b);
+  padding: 20px 0;
+}
+.study h2 {
+  margin: 16px 0 20px;
+}
+.study h3 {
+  line-height: 1.18;
+}
+.study a,
+.study summary {
+  color: var(--a);
+}
+.study .bar {
+  height: 6px;
+  background: #263939;
+  margin: 10px 0 14px;
+}
+.study .bar div {
+  background: var(--a);
+  height: 100%;
+}
+.study .flex {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.study .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4%;
+}
+.study .primary {
+  color: #101e20;
+  background: #e7bb75;
+  font-weight: 600;
+}
+.study label {
+  display: grid;
+  gap: 6px;
+  color: var(--m);
+  font-size: 14px;
+}
+.study input,
+.study select {
+  max-width: 100%;
+}
+.study .join {
+  padding: clamp(20px, 4vw, 44px);
+  background: #112023;
+  border-left: 3px solid var(--g);
+}
+.study .join h2 {
+  max-width: 23ch;
+}
+.study .join p {
+  margin: 12px 0;
+}
+.study .muted {
+  font-size: 14px;
+}
+.study .alert {
+  color: #ffd599;
+}
+.study input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--a);
+}
+.study .buttons button {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.study [aria-pressed="true"] {
+  border-color: var(--g);
+  color: var(--g);
+}
+.study .diagram {
+  aspect-ratio: 1;
+  max-width: 520px;
+}
+@media (max-width: 800px) {
+  .study .columns {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .study .join .flex > * {
+    width: 100%;
+  }
+  .study h1 {
+    font-size: 38px;
+  }
+  .study {
+    margin: 20px auto;
+  }
+}
+.study label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+}
+.study input[type="checkbox"] {
+  min-height: 20px;
+  width: 20px;
+  accent-color: var(--a);
+}
+.study .join .flex {
+  align-items: end;
+}
+.study .columns {
+  column-gap: 4%;
+  row-gap: 16px;
+}
+.study .buttons {
+  gap: 6px;
+}
+.study summary {
+  line-height: 1.5;
+}
+.study .diagram {
+  width: 100%;
+}
+.study .join details {
+  padding: 12px 0;
+}
+.study .join input[type="file"] {
+  width: 100%;
+}
+.study .join a {
+  display: inline-block;
+  padding: 10px 0;
+}
+.study .join p.muted {
+  line-height: 1.6;
+}
