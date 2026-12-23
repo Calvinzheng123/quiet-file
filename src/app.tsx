@@ -54,7 +54,7 @@ function Join({ profile, setProfile, catalog }) {
   let [name, N] = useState(profile?.source === "Chess.com" ? profile.name : ""),
     [limit, L] = useState(profile?.limit || 100),
     [speed, S] = useState(profile?.speed || ""),
-    [rated, R] = useState(profile?.rated || false),
+    [fullRefresh, setFullRefresh]=useState(false), [rated, R] = useState(profile?.rated || false),
     [file, F] = useState(null),
     [progress, P] = useState(""),
     [err, E] = useState(""),
@@ -67,7 +67,7 @@ function Join({ profile, setProfile, catalog }) {
     C(c);
     let worker;
     try {
-      let opts = { name: name.trim(), limit, speed, rated };
+      let opts = { name:file?name.trim():name.trim().toLowerCase(), limit, speed, rated,fullRefresh };
       if (!opts.name) throw Error("Enter your username or PGN player name.");
       P(file ? "Reading PGN" : steps[0]);
       if (file?.size > 12000000)
@@ -138,8 +138,7 @@ function Join({ profile, setProfile, catalog }) {
       <small>Personal archive · optional</small>
       <h2>Discover chess history through your own games.</h2>
       <p>
-        Enter your Chess.com username to find historical games, players and
-        tactical ideas that match how you play.
+        Import a PGN to explore your openings and find historical matches. Chess.com username import is experimental and may be unavailable in this browser.
       </p>
       <form style={{ display: "block" }} onSubmit={run}>
         <div className="flex">
@@ -174,6 +173,7 @@ function Join({ profile, setProfile, catalog }) {
                 />
                 Rated only
               </label>
+              {profile?.source==="Chess.com"&&<label><input type="checkbox" checked={fullRefresh} onChange={e=>setFullRefresh(e.target.checked)}/>Full refresh</label>}
             </>
           )}
           <button className="primary" disabled={!!controller}>
@@ -182,7 +182,7 @@ function Join({ profile, setProfile, catalog }) {
               : "Analyze my games"}
           </button>
         </div>
-        <details>
+        <details open>
           <summary>Import PGN</summary>
           <p>
             Choose completed standard games and enter your name as it appears in
