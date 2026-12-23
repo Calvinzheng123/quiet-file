@@ -1,0 +1,25 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {parse,features,structure} from '../src/features.ts'
+import {chessCom} from '../src/api.ts'
+import {Chess} from 'chess.js'
+const pgn=fs.readFileSync('pgn/reti-tartakower-1910.pgn','utf8')
+test('Réti double check and side',()=>{
+const b=parse(pgn),g=features(b,'Richard Réti')
+assert.equal(g.double,1);assert.equal(g.direction,'O-O-O');assert.equal(g.opening,'Caro-Kann Defense');assert.equal(features(b,'Savielly Tartakower').result,'L')
+assert.throws(()=>parse('1. e4 *'));assert.throws(()=>parse('1. e5 1-0'))
+})
+test('pawn structure',()=>{let x=structure(new Chess('4k3/8/8/8/P7/P7/3P4/4K3 w - - 0 1'),'w');assert.equal(x.islands,2);assert.equal(x.doubled,1);assert.equal(x.passed,3)})
+test('mock public API',async t=>{
+let signal=new AbortController().signal,o={name:'test',speed:'',rated:false,limit:25},run=(cache={})=>chessCom(o,signal,()=>{},cache)
+await assert.rejects(chessCom({...o,name:'../'},signal,()=>{}))
+let queue=[],mock=t.mock.method(globalThis,'fetch',async()=>{const r=queue.shift();if(r instanceof Error)throw r;return r instanceof Response?r:Response.json(r)})
+for(let x of [new Response('',{status:404}),{},new Response('',{status:429,headers:{'Retry-After':'60'}})]){queue=[x];await assert.rejects(run())}
+let base='https://api.chess.com/pub/player/test/games/',head=[{username:'test'},{},{archives:[base+'2023/01',base+'2024/01']}]
+let g={end_time:1,rules:'chess',url:'a',time_class:'rapid',rated:true,pgn}
+queue=[...head,{games:[g,g,{rules:'960'}]},{games:[]}]
+let x=await run();assert.equal(x.rows.length,1)
+queue=[...head,{games:[]}];assert.equal((await run(x.cache)).rows.length,0)
+queue=[{username:'test'},{},{archives:[]}];assert.equal((await run()).rows.length,0)
+})
