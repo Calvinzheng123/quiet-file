@@ -43,16 +43,19 @@ export function structure(b: Chess, c: "w" | "b") {
   }
   const forkGeometry = [...targets.values()].filter((n) => n >= 2).length;
   let pinned = 0;
-  for (const p of ours.filter((p) => p.type !== "k")) {
+  const king = ours.find((p) => p.type === "k");
+  const enemy = c === "w" ? "b" : "w";
+  const before = b.attackers(king.square, enemy);
+  for (const p of ours) {
+    if (p.type === "k") continue;
+    const dx = Math.abs(file(p) - file(king));
+    const dy = Math.abs(Number(p.square[1]) - Number(king.square[1]));
+    if (dx && dy && dx !== dy) continue;
     const copy = new Chess(b.fen());
     copy.remove(p.square);
-    const royal = ours.find((q) => q.type === "k");
-    const enemy = c === "w" ? "b" : "w";
-    const before = b.attackers(royal.square, enemy);
-    if (copy.attackers(royal.square, enemy).some((s) => !before.includes(s)))
+    if (copy.attackers(king.square, enemy).some((s) => !before.includes(s)))
       pinned++;
   }
-  const king = ours.find((p) => p.type === "k");
   return {
     forkGeometry,
     pinned,
@@ -113,7 +116,7 @@ export function features(
   const castle = own.findIndex((m) => m.san.startsWith("O-")),
     direction = own[castle]?.san.replace(/[+#]/g, "") || "none";
   const pos =
-    history[Math.min(20 + (c === "b" ? 1 : 0), history.length)]?.before;
+    history[Math.min(20 + (c === "b" ? 1 : 0), history.length - 1)]?.before;
   const rating = +h[side + "Elo"] || null,
     opponentRating = +h[other + "Elo"] || null;
   let double = 0,

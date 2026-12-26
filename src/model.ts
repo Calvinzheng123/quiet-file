@@ -13,40 +13,65 @@ export interface Candidate {
   reason: string;
   components: Record<string, number | null>;
 }
-const dimensions = {
-  pinned: 2,
-  deficit: 5,
-  length: 20,
-  checks: 5,
-  development: 2,
-  center: 2,
-  control: 3,
-  shield: 2,
-  isolated: 2,
-  doubled: 2,
-  pair: 1,
-  balance: 4,
-  queenEarly: 1,
-  endgame: 1,
-  queens: 40,
-  open: 2,
-  castle: 7,
-};
+const dimensions = [
+  "pinned",
+  "deficit",
+  "length",
+  "checks",
+  "development",
+  "center",
+  "control",
+  "shield",
+  "isolated",
+  "doubled",
+  "pair",
+  "balance",
+  "queenEarly",
+  "endgame",
+  "queens",
+  "open",
+  "castle",
+];
+function catalogSimilarity(catalog) {
+  const sides = catalog.flatMap((game) => game.sides);
+  const scales = Object.fromEntries(
+    dimensions.map((key) => {
+      const values = sides.map((side) => side[key]).filter(Number.isFinite);
+      if (!values.length) return [key, 1];
+      const avg = values.reduce((sum, x) => sum + x, 0) / values.length;
+      return [
+        key,
+        Math.sqrt(
+          values.reduce((sum, x) => sum + (x - avg) ** 2, 0) / values.length,
+        ) || 1,
+      ];
+    }),
+  );
+  return function similarity(v, g, keys = dimensions) {
+    const scores = keys
+      .filter((k) => v[k] != null && g[k] != null)
+      .map((k) => Math.exp(-Math.abs(v[k] - g[k]) / scales[k]));
+    return scores.length
+      ? scores.reduce((x, y) => x + y) / scores.length
+      : null;
+  };
+}
+function relatedOpening(x, y) {
+  const family = x.opening?.split(":")[0].trim();
+  return (
+    (family &&
+      family !== "Unclassified" &&
+      family === y.opening?.split(":")[0].trim()) ||
+    (/^[A-E][0-9]{2}/.test(x.eco) && x.eco.slice(0, 3) === y.eco?.slice(0, 3))
+  );
+}
 const mean = (a, k) => {
   const b = a.filter((x) => Number.isFinite(x[k]));
   return b.length ? b.reduce((s, x) => s + x[k], 0) / b.length : null;
 };
 const share = (a, b, k) => a.filter((x) => x[k] === b[k]).length / a.length;
 function vector(a) {
-  return Object.fromEntries(
-    Object.keys(dimensions).map((k) => [k, mean(a, k)]),
-  );
-}
-function similarity(v, g, keys = Object.keys(dimensions)) {
-  const scores = keys
-    .filter((k) => v[k] != null && g[k] != null)
-    .map((k) => Math.exp(-Math.abs(v[k] - g[k]) / dimensions[k]));
-  return scores.length ? scores.reduce((x, y) => x + y) / scores.length : null;
+  return Object.fromEntries(dimensions.map((k) => [k, mean(a, k)]));
 }
 export function masters(catalog) {
   const groups = new Map();
@@ -69,6 +94,7 @@ export function masters(catalog) {
 }
 export function twins(a, catalog) {
   if (a.length < 10) return [];
+  const similarity = catalogSimilarity(catalog);
   return masters(catalog)
     .map(([name, b]) => {
       let score = 0;
@@ -91,7 +117,7 @@ export function twins(a, catalog) {
       }
       const v = vector(a),
         w = vector(b);
-      const facts = Object.keys(dimensions)
+      const facts = dimensions
         .filter(
           (k) => v[k] != null && w[k] != null && (v[k] !== 0 || w[k] !== 0),
         )
@@ -100,7 +126,9 @@ export function twins(a, catalog) {
         name,
         score,
         b,
-        facts: [facts[0], facts.at(-1)].map((k) => [k, v[k], w[k]]),
+        facts: facts
+          .filter((_, i) => i === 0 || i === facts.length - 1)
+          .map((k) => [k, v[k], w[k]]),
         shared: b.find((x) =>
           a.some((y) => x.opening === y.opening && x.color === y.color),
         ),
@@ -153,6 +181,7 @@ export function rank(
   level = "",
   poolOnly = false,
 ) {
+  const similarity = catalogSimilarity(catalog);
   const liked = catalog.filter((g) =>
       ["More like this", "Save for later"].includes(feedback[g.slug]),
     ),
@@ -170,6 +199,10 @@ export function rank(
         ),
     )
     .map((g) => {
+      const affinity = (list) =>
+        Math.max(0, ...list.map((h) => redundancy(g, h)));
+      const likedAffinity = affinity(liked),
+        adjustment = 0.18 * (likedAffinity - affinity(less));
       return g.sides
         .map((x, i) => {
           if (a.length && !profiles[i].b.length) return null;
@@ -178,8 +211,11 @@ export function rank(
           );
           const { b, v } = profiles[i],
             n = b.filter((y) => y.opening === x.opening).length;
+          const related = b.filter(
+            (y) => y.opening !== x.opening && relatedOpening(x, y),
+          ).length;
           const components = {
-            opening: b.length ? n / b.length : null,
+            opening: b.length ? (n + 0.5 * related) / b.length : null,
             tactics: b.length ? similarity(v, x, ["checks", "deficit"]) : null,
             position: similarity(v, x, [
               "center",
@@ -200,11 +236,7 @@ export function rank(
               sum += components[key] * w;
               total += w;
             }
-          const affinity = (list) =>
-            Math.max(0, ...list.map((h) => redundancy(g, h)));
-          const score =
-            (total ? sum / total : 0) +
-            0.18 * (affinity(liked) - affinity(less));
+          const score = (total ? sum / total : 0) + adjustment;
           const reason =
             level && g.level === level
               ? "Your selected challenge level · " + level
@@ -218,9 +250,9 @@ export function rank(
                   (i ? "Black" : "White")
                 : master
                   ? "Featuring " + master.name
-                  : affinity(liked)
+                  : likedAffinity
                     ? "Shares a player, theme or opening with a saved or liked game"
-                    : b.length
+                    : v.checks != null
                       ? "Checks by " +
                         (i ? "Black" : "White") +
                         " · " +

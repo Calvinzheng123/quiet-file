@@ -78,3 +78,19 @@ test("forced mate cannot be labeled a saving draw", () => {
     moves: 2,
   });
 });
+
+test("short scores sample the position before the last ply for both colors", () => {
+  const board = parse(
+    '[White "One"]\n[Black "Two"]\n[Result "1-0"]\n\n1. e4 e5 2. d4 1-0',
+  );
+  for (const [name, color] of [
+    ["One", "w"],
+    ["Two", "b"],
+  ] as const) {
+    const expected = structure(
+      new Chess(board.history({ verbose: true }).at(-1).before),
+      color,
+    );
+    assert.equal(features(board, name).center, expected.center);
+  }
+});

@@ -24,7 +24,12 @@ class Boundary extends React.Component<
 const root = document.getElementById("root")!;
 const app = (
   <Boundary>
-    <Publication path={document.body.dataset.path} />
+    <Publication
+      initialGame={JSON.parse(
+        document.getElementById("featured-game")?.textContent || "null",
+      )}
+      path={document.body.dataset.path}
+    />
   </Boundary>
 );
 if (document.body.dataset.path === "/") hydrateRoot(root, app);

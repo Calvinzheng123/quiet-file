@@ -11,7 +11,7 @@ The same extractor runs for each historical side and the selected importer. A pl
 - seconds averages consecutive clock differences plus increment starting from base. trouble is fraction of own post-move clocks below ten seconds. remaining samples after turns 10, 30 and last. Requires complete monotone-after-increment clock data and simple time control. Delay, network effects, first-turn rules and clock corrections can bias values. No clock inference from notation alone.
 
 ## Structural proxies
-Sample before own move 11, omitted if absent. Use for profile comparison and retrieval.
+Sample before own move 11. For shorter games, sample before the last recorded ply. Use for profile comparison and retrieval.
 - islands counts contiguous occupied pawn-file runs. doubled sums excess pawns above one per file. isolated counts pawns without a friendly pawn on adjacent files. passed counts pawns without opposing pawns ahead on the same or neighboring files.
 - center counts own pawns on d4, d5, e4, e5. control counts those squares attacked. pair indicates two bishops. open counts rooks on files without pawns of either side. mobility counts legal moves. shield counts own pawns one rank ahead within one file of the king.
 - pinned counts pieces whose removal exposes an additional enemy attack on the king. forkGeometry counts own attackers of at least two opposing non-pawns. Neither establishes a winning tactic.

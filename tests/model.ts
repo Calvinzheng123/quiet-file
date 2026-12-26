@@ -114,3 +114,30 @@ test("seeded recommendations ignore row order and rotate with feedback", () => {
   assert.ok(!ids(catalog, { [list[0]]: "Not interested" }).includes(list[0]));
   assert.notDeepEqual(ids(catalog, {}, list), list);
 });
+
+test("opening similarity gives partial credit once for family or ECO", () => {
+  const g = catalog[0];
+  const side = {
+    ...g.sides[0],
+    opening: "Sicilian Defense: Najdorf",
+    eco: "B90",
+  };
+  const pool = [{ ...g, sides: [side, g.sides[1]] }];
+  const score = (opening, eco) =>
+    rank([{ ...side, opening, eco }], pool)[0].components.opening;
+  assert.equal(score(side.opening, "B90"), 1);
+  assert.equal(score("Sicilian Defense", "B20"), 0.5);
+  assert.equal(score("Other", "B90"), 0.5);
+  assert.equal(score("Other", "A00"), 0);
+});
+test("sparse twins have no missing or duplicate facts", () => {
+  const sample = Array.from({ length: 10 }, () => ({ color: "w" }));
+  assert.deepEqual(twins(sample, catalog)[0].facts, []);
+  assert.equal(
+    twins(
+      sample.map((x) => ({ ...x, length: 12 })),
+      catalog,
+    )[0].facts.length,
+    1,
+  );
+});

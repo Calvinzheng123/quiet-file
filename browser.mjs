@@ -57,6 +57,14 @@ try {
   await click("Run Stockfish");
   await p.getByText(/Analysis complete/).waitFor({ timeout: 30000 });
   console.log("Engine", await p.locator("details").last().innerText());
+  const slider = p.locator("input[type=range]");
+  await slider.press("ArrowRight");
+  await p.getByText(/Analysis complete/).waitFor({ state: "hidden" });
+  await p.getByLabel("Scope").selectOption("Recent 3");
+  await click("Run Stockfish");
+  await slider.press("ArrowRight");
+  await click("Cancel analysis");
+  await p.getByText("Cancelled", { exact: true }).waitFor();
   await go("/library/?game=match-1985-1");
   await shot("score");
   for (let width of [360, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
@@ -118,6 +126,14 @@ try {
     }
     console.log("width", width, errors.length);
   }
+  await go("/games/reti-tartakower-1910/?ply=0");
+  await click("Analyze with Stockfish");
+  await p.getByLabel("Scope").selectOption("Whole game");
+  await p.getByLabel("Depth").selectOption("12");
+  await click("Run Stockfish");
+  await p.getByLabel("Next", { exact: true }).click();
+  await click("Cancel analysis");
+  await p.getByText("Cancelled", { exact: true }).waitFor();
   await go("/games/reti-tartakower-1910/?ply=0");
   const square = (s) => p.locator('.board [data-square="' + s + '"]').first();
   const original = await p.locator(".board").boundingBox();

@@ -1,7 +1,9 @@
 import { chessCom, speeds } from "./api";
 import { storage, get, put, log } from "./store";
 import React, { useState, useEffect } from "react";
-import { Chessboard as Board } from "react-chessboard";
+import { twins, era, recommend } from "./model";
+import { Select, link, title, source } from "./shared";
+const Replay = React.lazy(() => import("./ReplayView"));
 const proxy = typeof USE_PROXY !== "undefined" && USE_PROXY;
 const path =
   typeof document === "undefined"
@@ -12,8 +14,6 @@ const steps = [
   "Retrieving recent games",
   "Analyzing your openings",
   "Building your playing profile",
-  "Finding historical matches",
-  "Generating recommendations",
 ];
 const json = async (url) => {
   const r = await fetch("/" + url + ".json");
@@ -33,20 +33,6 @@ const results = (a) =>
     .map((k) => a.filter((f) => f.result === k).length + " " + k)
     .join(" · ");
 const average = (a, k) => a.reduce((s, g) => s + g[k], 0) / a.length;
-function Select({ label, items, value, set }) {
-  return (
-    <label>
-      {label}
-      <select value={value} onChange={(e) => set(e.target.value)}>
-        {items.map((x) => (
-          <option key={x} value={x}>
-            {x || "All"}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 function download(data, name) {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(data);
@@ -54,7 +40,7 @@ function download(data, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-function Join({ profile, setProfile, catalog }) {
+function Join({ profile, setProfile }) {
   let [name, N] = useState(profile?.source === "Chess.com" ? profile.name : ""),
     [limit, L] = useState(profile?.limit || 100),
     [speed, S] = useState(profile?.speed || ""),
@@ -99,7 +85,7 @@ function Join({ profile, setProfile, catalog }) {
       signal.throwIfAborted();
       let { games, error, skipped } = await new Promise<any>(
         (resolve, reject) => {
-          worker = new Worker("/worker.js");
+          worker = new Worker("/worker.js", { type: "module" });
           worker.onmessage = ({ data }) =>
             data.progress ? P(data.progress) : resolve(data);
           worker.onerror = () => reject(Error("Unable to analyze this file."));
@@ -120,13 +106,6 @@ function Join({ profile, setProfile, catalog }) {
         openings: count(games, "opening"),
       };
       await new Promise((r) => setTimeout(r, 0));
-      signal.throwIfAborted();
-      P(steps[4]);
-      let library = catalog || (await json("catalog"));
-      let matches = twins(games, library);
-      P(steps[5]);
-      await new Promise((r) => setTimeout(r, 0));
-      rank(games, library, {}, matches);
       signal.throwIfAborted();
       try {
         await storage("save", p);
@@ -426,19 +405,21 @@ export function Study() {
         .then(B)
         .catch((e) => E(e.message));
   }, [p, off]);
-  let a =
-    p?.games.filter(
-      (g) =>
-        (!speed || speed === g.speed) &&
-        (!color || g.color === color[0].toLowerCase()) &&
-        (!(from || to) || /^\d{4}-\d{2}-\d{2}$/.test(g.date)) &&
-        (!from || g.date >= from) &&
-        (!to || g.date <= to),
-    ) || [];
+  const a = React.useMemo(
+    () =>
+      p?.games.filter(
+        (g) =>
+          (!speed || speed === g.speed) &&
+          (!color || g.color === color[0].toLowerCase()) &&
+          (!(from || to) || /^\d{4}-\d{2}-\d{2}$/.test(g.date)) &&
+          (!from || g.date >= from) &&
+          (!to || g.date <= to),
+      ) || [],
+    [p, speed, color, from, to],
+  );
   async function clear(all) {
     try {
       await storage("delete");
-      engineCache.clear();
       if (all) {
         for (let k of Object.keys(localStorage))
           if (k.startsWith("study:") || k.startsWith("qf:"))
@@ -514,7 +495,6 @@ export function Study() {
             set(x);
             window.scrollTo(0, 0);
           }}
-          catalog={catalog}
         />
       )}
       {profile && (
@@ -574,11 +554,6 @@ export function Study() {
     </div>
   );
 }
-import { twins, rank, era, recommend } from "./model";
-import type { Hit } from "./search";
-const link = (g) =>
-  g.title ? "/games/" + g.slug + "/" : "/library/?game=" + g.slug;
-const title = (g) => g.white + " – " + g.black + " · " + g.year;
 function card(m) {
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
@@ -687,6 +662,20 @@ const labels = {
 };
 function Discover({ a, catalog }) {
   let [feedback, U] = useState(get("off", false) ? {} : get("feedback", {}));
+  const matches = React.useMemo(
+    () =>
+      catalog &&
+      ![
+        "/games/",
+        "/about/",
+        "/library/",
+        "/collections/",
+        "/positions/",
+      ].includes(path)
+        ? twins(a, catalog)
+        : [],
+    [a, catalog],
+  );
   if (path === "/about/")
     return (
       <p>
@@ -713,7 +702,7 @@ function Discover({ a, catalog }) {
     ) : (
       <a href="/profile/">Import completed games to compare positions →</a>
     );
-  let matches = twins(a, catalog);
+
   if (path === "/chess-dna/") return <Matches full matches={matches} />;
   return (
     <Picks
@@ -739,16 +728,21 @@ function Picks({ a, matches, catalog, feedback, update }) {
           .slice(-12)
           .map((e) => e.game),
   );
-  const picks = recommend(
-    a,
-    catalog,
-    feedback,
-    matches,
-    path === "/for-you/" ? 8 : 3,
-    level,
-    Math.floor(Date.now() / 86400000),
-    recent,
-    explore,
+  const day = Math.floor(Date.now() / 86400000);
+  const picks = React.useMemo(
+    () =>
+      recommend(
+        a,
+        catalog,
+        feedback,
+        matches,
+        path === "/for-you/" ? 8 : 3,
+        level,
+        day,
+        recent,
+        explore,
+      ),
+    [a, catalog, feedback, matches, level, day, recent, explore],
   );
   useEffect(() => {
     for (const { g } of picks) log("recommendation_shown", g.slug);
@@ -951,429 +945,5 @@ function Library({ catalog }) {
         <a href="/library/">Full timeline →</a>
       )}
     </section>
-  );
-}
-function Diagram({ fen, id, flip }) {
-  return (
-    <div className="diagram">
-      <Board
-        options={{
-          id,
-          position: fen,
-          boardOrientation: flip ? "black" : "white",
-          allowDragging: false,
-          showAnimations: false,
-          darkSquareStyle: { backgroundColor: "#568f80" },
-          lightSquareStyle: { backgroundColor: "#f0e8d4" },
-        }}
-      />
-    </div>
-  );
-}
-function Replay({ games, catalog, historical = false }) {
-  let [index, I] = useState(0),
-    [ply, P] = useState(
-      Math.max(
-        0,
-        Math.min(
-          games[0].moves.length,
-          Math.floor(
-            historical
-              ? Number(new URLSearchParams(location.search).get("ply")) || 0
-              : Math.min(16, games[0].moves.length - 1),
-          ),
-        ),
-      ),
-    ),
-    [flip, F] = useState(false),
-    [frames, B] = useState(null),
-    [positions, D] = useState(null),
-    [hits, H] = useState<Hit[]>([]),
-    [which, W] = useState(0),
-    [next, N] = useState(false),
-    [err, E] = useState("");
-  let g = games[index],
-    hit = hits[which],
-    match = hit && catalog.find((x) => x.slug === hit.slug);
-  useEffect(() => {
-    let valid = true;
-    import("/replay.js")
-      .then((lib) => {
-        if (valid) B(lib.frames(g.moves));
-      })
-      .catch(() => E("Replay unavailable"));
-    if (historical) log("game_opened", g.slug);
-    return () => {
-      valid = false;
-    };
-  }, [g]);
-  function change(n) {
-    query.current++;
-    busy(false);
-    P(n);
-    H([]);
-    W(0);
-    N(false);
-    if (historical && n === g.moves.length) log("full_replay", g.slug);
-  }
-  const searchWorker = React.useRef<Worker>(null),
-    query = React.useRef(0);
-  const [searching, busy] = useState(false);
-  useEffect(() => () => searchWorker.current?.terminate(), []);
-  function search() {
-    E("");
-    busy(true);
-    try {
-      const worker = (searchWorker.current ??= new Worker("/retrieve.js"));
-      worker.onerror = () => {
-        busy(false);
-        E("Position search unavailable. Try reloading.");
-      };
-      worker.onmessage = ({ data }) => {
-        if (data.id !== query.current) return;
-        busy(false);
-        if (data.error) {
-          E("Unable to load position index. Try again.");
-          return;
-        }
-        D(data.positions);
-        H(data.hits);
-        W(0);
-        N(false);
-        log("historical_match_viewed", data.hits[0]?.slug);
-      };
-      worker.postMessage({ fen: frames[ply], id: ++query.current });
-    } catch {
-      busy(false);
-      E("This browser could not start position search.");
-    }
-  }
-  return (
-    <>
-      <small>
-        {historical ? "Archive score · " + g.event : "Your completed games"}
-      </small>
-      <h2>
-        {g.white} – {g.black}
-      </h2>
-      {historical ? (
-        <p>
-          {g.year} · {g.sides[0].opening} · {g.result} ·{" "}
-          <a href={g.source}>Score source</a>
-          {g.license && (
-            <>
-              {" "}
-              · Lichess broadcast, adapted under{" "}
-              <a href="https://creativecommons.org/licenses/by-sa/4.0/">
-                CC BY-SA 4.0
-              </a>
-            </>
-          )}
-        </p>
-      ) : (
-        <select
-          aria-label="Imported game"
-          value={index}
-          onChange={(e) => {
-            B(null);
-            I(+e.target.value);
-            change(0);
-          }}
-        >
-          {games.map((x, i) => (
-            <option value={i} key={i}>
-              {x.date?.split("-?")[0]} · {x.white} – {x.black}
-            </option>
-          ))}
-        </select>
-      )}
-      <p role="status">{err}</p>
-      {frames && (
-        <div className="columns">
-          <div>
-            <Diagram id="replay" fen={frames[ply] || frames[0]} flip={flip} />
-            <input
-              aria-label="Move"
-              type="range"
-              min="0"
-              max={g.moves.length}
-              value={ply}
-              onChange={(e) => change(+e.target.value)}
-            />
-            <div className="flex">
-              <button disabled={!ply} onClick={() => change(ply - 1)}>
-                ←
-              </button>
-              {ply
-                ? ply + " / " + g.moves.length + " · " + g.moves[ply - 1]
-                : "Start"}
-              <button
-                disabled={ply >= g.moves.length}
-                onClick={() => change(ply + 1)}
-              >
-                →
-              </button>
-              <button onClick={() => F(!flip)}>Flip boards</button>
-            </div>
-            {!historical && (
-              <>
-                {ply < 6 && (
-                  <p>
-                    Play at least three moves per side to look beyond the
-                    starting position.
-                  </p>
-                )}
-                <button
-                  className="primary"
-                  disabled={ply < 6 || searching}
-                  onClick={search}
-                >
-                  {searching
-                    ? "Comparing positions…"
-                    : "Find historical positions"}
-                </button>
-              </>
-            )}
-            <Engine
-              key={index + "-" + ply}
-              frames={frames}
-              ply={ply}
-              games={games}
-            />
-          </div>
-          <div>
-            {match ? (
-              <>
-                <Diagram
-                  id="match"
-                  fen={positions[hit.slug][hit.i + Number(next)]}
-                  flip={flip}
-                />
-                <h3>
-                  {hit.exact ? "Exact position" : "Approximate structure"}
-                </h3>
-                <select
-                  aria-label="Historical match"
-                  value={which}
-                  onChange={(e) => {
-                    W(+e.target.value);
-                    N(false);
-                  }}
-                >
-                  {hits.map((x, i) => (
-                    <option key={x.slug} value={i}>
-                      {title(catalog.find((g) => g.slug === x.slug))}
-                    </option>
-                  ))}
-                </select>
-                <p>
-                  {hit.reason} Similar positions can require different moves.
-                  The historical move is not advice for your game.
-                </p>
-                <div className="flex">
-                  <button onClick={() => N(!next)}>
-                    {next ? "Return to position" : "Show " + match.moves[hit.i]}
-                  </button>
-                  <a
-                    href={
-                      link(match) + (match.title ? "?" : "&") + "ply=" + hit.i
-                    }
-                  >
-                    Continue replay →
-                  </a>
-                </div>
-              </>
-            ) : (
-              <>
-                <h3>Game score</h3>
-                <div className="buttons flex">
-                  {g.moves.map((m, i) => (
-                    <button
-                      key={i}
-                      aria-pressed={i + 1 === ply}
-                      onClick={() => change(i + 1)}
-                    >
-                      {i % 2 ? "" : i / 2 + 1 + ". "}
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-const source =
-  "https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f";
-const engineCache = new Map();
-export function Engine({ frames, ply, games }) {
-  const [depth, D] = useState(8),
-    [status, S] = useState(""),
-    [results, R] = useState([]),
-    [mode, M] = useState("Position and reply");
-  const ref = React.useRef(null);
-  function stop() {
-    ref.current?.terminate();
-    ref.current = null;
-  }
-  useEffect(() => stop, []);
-  async function run() {
-    S("Loading Stockfish…");
-    R([]);
-    try {
-      const worker = new Worker("/stockfish-17.1-lite-single-03e3232.js");
-      ref.current = worker;
-      const lib = await import("/replay.js");
-      let batch =
-        mode === "Recent 3"
-          ? games.slice(0, 3).map((g) => lib.frames(g.moves))
-          : [frames];
-      let queue = batch.flatMap((list, j) =>
-        list
-          .map((fen, i) => ({ fen, i, j }))
-          .filter(
-            (x) =>
-              mode !== "Position and reply" || [ply, ply + 1].includes(x.i),
-          ),
-      );
-      const completed = [];
-      let score = null;
-      function fail() {
-        stop();
-        S("Engine unavailable. Replay still works.");
-      }
-      worker.onerror = fail;
-      function advance() {
-        if (worker !== ref.current) return;
-        while (queue.length) {
-          let { fen, i, j } = queue[0],
-            key = depth + fen,
-            terminal = lib.terminal(fen);
-          if (terminal || engineCache.has(key)) {
-            completed.push({
-              i,
-              j,
-              ...(terminal ? { text: terminal } : engineCache.get(key)),
-            });
-            queue.shift();
-            continue;
-          }
-          S(
-            "Analyzing " +
-              (completed.length + 1) +
-              " / " +
-              (queue.length + completed.length),
-          );
-          worker.postMessage(
-            "position fen " + fen + " 0 " + (1 + Math.floor(i / 2)),
-          );
-          worker.postMessage("go depth " + depth);
-          return;
-        }
-        stop();
-        S("Analysis complete · depth " + depth);
-        R(completed);
-      }
-      worker.onmessage = ({ data }) => {
-        if (data === "uciok") {
-          worker.postMessage("setoption name Hash value 16");
-          worker.postMessage("isready");
-        }
-        if (data === "readyok") advance();
-        const hit = data.match(/score (cp|mate) (-?\d+)/);
-        if (hit) score = [hit[1], +hit[2]];
-        if (data.startsWith("bestmove")) {
-          if (!score) return fail();
-          let { fen } = queue[0],
-            v = score[1] * (fen.includes(" w ") ? 1 : -1);
-          engineCache.set(depth + fen, {
-            text: score[0] === "mate" ? "Mate " + v : (v / 100).toFixed(2),
-            cp: score[0] === "cp" ? v : null,
-            mate: score[0] === "mate" ? v : null,
-            best: data.split(" ")[1],
-          });
-          score = null;
-          advance();
-        }
-      };
-      worker.postMessage("uci");
-    } catch {
-      stop();
-      S("WebAssembly unavailable.");
-    }
-  }
-  return (
-    <details>
-      <summary>Analyze with Stockfish</summary>
-      <p>
-        Local, single thread · 7 MB on first use. Positive scores favor White.
-        Mate sign indicates the winning side. Candidate moves use coordinate
-        notation. Shallow searches can miss tactics.
-      </p>
-      <div className="flex">
-        <Select
-          label="Depth"
-          value={depth}
-          set={(x) => D(+x)}
-          items={[6, 8, 10, 12]}
-        />
-        <Select
-          label="Scope"
-          items={["Position and reply", "Whole game", "Recent 3"]}
-          value={mode}
-          set={M}
-        />
-        {ref.current ? (
-          <button
-            onClick={() => {
-              stop();
-              S("Cancelled");
-            }}
-          >
-            Cancel analysis
-          </button>
-        ) : (
-          <button onClick={run}>Run Stockfish</button>
-        )}
-      </div>
-      <p role="status">{status}</p>
-      {results[0]?.cp != null && (
-        <div className="evaluation">
-          White evaluation · {results[0].text}
-          <meter
-            min="-1000"
-            max="1000"
-            aria-label="White evaluation in centipawns"
-            value={results[0].cp}
-          />
-        </div>
-      )}
-      {results.map(({ i, j, text, best, cp, mate }, n) => {
-        let prev = results[n - 1];
-        return (
-          <p key={n}>
-            Game {j + 1} · ply {i} · {text} {best && " · candidate " + best}
-            {prev?.j === j &&
-            prev.cp != null &&
-            cp != null &&
-            Math.abs(cp - prev.cp) >= 150
-              ? " · large change"
-              : ""}
-            {prev?.j === j &&
-            prev.mate != null &&
-            Math.sign(prev.mate) === (i % 2 ? 1 : -1) &&
-            text !== "Checkmate" &&
-            Math.sign(mate) !== Math.sign(prev.mate)
-              ? " · previously detected mate no longer found at this depth"
-              : ""}
-          </p>
-        );
-      })}
-      <a href="/Copying.txt">GPLv3</a> ·{" "}
-      <a href={source}>Stockfish.js 17.1 source</a>
-    </details>
   );
 }

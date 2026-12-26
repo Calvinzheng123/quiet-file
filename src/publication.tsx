@@ -16,11 +16,56 @@ import {
   Search,
   Share2,
 } from "lucide-react";
-import rawStories from "../archive.json";
-import { Study, Engine } from "./app";
+import type rawStories from "../archive.json";
 import { log, storage } from "./store";
 type Story = (typeof rawStories)[number] & { video?: string };
-const stories: Story[] = rawStories;
+type Summary = Omit<Story, "frames" | "notes" | "moves" | "uci"> & {
+  plies: number;
+};
+declare const STORY_INDEX: Summary[];
+const stories = STORY_INDEX;
+const StudyPanel = React.lazy(() =>
+  import("./app").then((module) => ({ default: module.Study })),
+);
+const Engine = React.lazy(() => import("./Engine"));
+function Study() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? (
+    <React.Suspense>
+      <StudyPanel />
+    </React.Suspense>
+  ) : null;
+}
+function StoryViewer({ g, daily = false, day = 0 }) {
+  const [game, setGame] = useState<Story>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/stories/" + g.slug + ".json", { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw Error("Story unavailable");
+        return response.json();
+      })
+      .then(setGame)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [g.slug]);
+  if (failed)
+    return (
+      <p>
+        Game unavailable.{" "}
+        <button onClick={() => location.reload()}>Retry</button>
+      </p>
+    );
+  return game ? (
+    <Viewer g={game} daily={daily} day={day} />
+  ) : (
+    <p>Loading game…</p>
+  );
+}
 const players = {
   "Richard R\xE9ti": [
     "1889\u20131929",
@@ -118,45 +163,41 @@ function usePreference<T>(key: string, initial: T): [T, (value: T) => void] {
 }
 const track = (event: string, game: Story) => log(event, game.slug),
   positionAt = (e, a) => new Chess(e.frames[a]);
-function Thumbnail({ g: e }) {
+function Thumbnail({ g }) {
   return (
-    <div className={"mini"} aria-hidden={true} inert>
-      <Chessboard
-        options={{
-          id: e.slug,
-          position: e.frames[e.at],
-          allowDragging: false,
-          allowDrawingArrows: false,
-          showNotation: false,
-          showAnimations: false,
-          ...boardColors,
-        }}
-      />
-    </div>
+    <img
+      className="mini"
+      src={"/images/" + g.slug + ".webp"}
+      loading="lazy"
+      alt=""
+    />
   );
 }
 const boardColors = {
   darkSquareStyle: { backgroundColor: "#568f80" },
   lightSquareStyle: { backgroundColor: "#f0e8d4" },
 };
-function GameList({ list: e, challenge: a = false, compact: t = false }) {
+function GameList({ list, challenge = false, compact = false }) {
   return (
-    <div className={t ? "compact" : "cards"}>
-      {e.map((l) => (
-        <a key={l.slug} href={gamePath(l) + (a ? "?mode=challenge" : "")}>
-          <Thumbnail g={l} />
+    <div className={compact ? "compact" : "cards"}>
+      {list.map((game) => (
+        <a
+          key={game.slug}
+          href={gamePath(game) + (challenge ? "?mode=challenge" : "")}
+        >
+          <Thumbnail g={game} />
           <div>
             <small>
-              {l.place}
+              {game.place}
               {" \xB7 "}
-              {l.year}
+              {game.year}
             </small>
-            <h3>{l.title}</h3>
-            <span>{gameTitle(l)}</span>
+            <h3>{game.title}</h3>
+            <span>{gameTitle(game)}</span>
             <p>
-              {a
-                ? l.question
-                : l.tags[0] + " \xB7 " + l.moves.length + " plies"}
+              {challenge
+                ? game.question
+                : game.tags[0] + " \xB7 " + game.plies + " plies"}
             </p>
           </div>
         </a>
@@ -172,7 +213,7 @@ function similarGames(e) {
     +(e.opening === t.opening) * 2 +
     +(Math.abs(e.year - t.year) < 15);
   return stories
-    .filter((t) => t !== e)
+    .filter((t) => t.slug !== e.slug)
     .sort((t, l) => a(l) - a(t))
     .slice(0, 3);
 }
@@ -215,15 +256,25 @@ function Viewer({
     progressKey = "ply:" + game.slug,
     challenge = mode === "Challenge",
     explore = mode === "Explore",
-    board = positionAt(game, ply);
-  for (let I of variation) board.move(I);
+    board = React.useMemo(() => {
+      const position = positionAt(game, ply);
+      for (const move of variation) position.move(move);
+      return position;
+    }, [game, ply, variation]);
+  const audio = useRef<AudioContext>(null);
+  useEffect(
+    () => () => {
+      void audio.current?.close();
+    },
+    [],
+  );
   let side = board.turn() === "w" ? "White" : "Black",
     lastMove = variation.length ? variation.at(-1) : game.uci[ply - 1],
     notes = Object.keys(game.notes).map(Number),
     answer = game.uci[game.at],
     styles = {},
-    fromSquare = (I) => I.slice(0, 2),
-    toSquare = (I) => I.slice(2, 4);
+    fromSquare = (move) => move.slice(0, 2),
+    toSquare = (move) => move.slice(2, 4);
   function clearTransient() {
     (setDrawing(false),
       setPlaying(false),
@@ -236,124 +287,135 @@ function Viewer({
       setHint(0),
       setMissed(false));
   }
-  function navigate(I, _ = mode) {
+  function navigate(targetPly, nextMode = mode) {
     (clearTransient(),
-      setPly(Math.max(0, Math.min(I, game.moves.length))),
-      setMode(_),
-      _ === "Challenge" && track("challenge_started", game),
-      I === game.moves.length && track("full_replay", game));
+      setPly(Math.max(0, Math.min(targetPly, game.moves.length))),
+      setMode(nextMode),
+      nextMode === "Challenge" && track("challenge_started", game),
+      targetPly === game.moves.length && track("full_replay", game));
   }
-  (useEffect(() => {
-    let I = new URLSearchParams(location.search);
+  useEffect(() => {
+    let params = new URLSearchParams(location.search);
     if (!home && !daily) {
-      let _ = Number(I.get("ply") ?? preference(progressKey) ?? 0);
+      let restoredPly = Number(
+        params.get("ply") ?? preference(progressKey) ?? 0,
+      );
       (navigate(
-        I.get("mode") === "challenge" ? game.at : Number.isInteger(_) ? _ : 0,
-        I.get("mode") === "challenge" ? "Challenge" : "Guided",
+        params.get("mode") === "challenge"
+          ? game.at
+          : Number.isInteger(restoredPly)
+            ? restoredPly
+            : 0,
+        params.get("mode") === "challenge" ? "Challenge" : "Guided",
       ),
         preference(
           "recent",
           [
             game.slug,
-            ...(preference("recent") || []).filter((Fa) => Fa !== game.slug),
+            ...(preference("recent") || []).filter(
+              (slug) => slug !== game.slug,
+            ),
           ].slice(0, 8),
         ),
         track("game_opened", game),
-        I.has("utm_source") && track("video_referral", game));
+        params.has("utm_source") && track("video_referral", game));
     }
     setReady(true);
-  }, []),
-    useEffect(() => {
-      (ready && !home && !daily && !challenge && preference(progressKey, ply),
-        syncScore(movesRef.current));
-    }, [ply, ready, mode]));
-  function step(I) {
+  }, []);
+  useEffect(() => {
+    (ready && !home && !daily && !challenge && preference(progressKey, ply),
+      syncScore(movesRef.current));
+  }, [ply, ready, mode]);
+  function step(delta) {
     if (!challenge) {
       if (explore) {
-        if (I > 0) return;
+        if (delta > 0) return;
         setMarks([]);
         setPromotion(null);
         (setVariation(variation.slice(0, -1)), setSelected(""));
         return;
       }
-      navigate(ply + I);
+      navigate(ply + delta);
     }
   }
-  (useEffect(() => {
-    function I(_) {
-      /INPUT|SELECT|TEXTAREA/.test(_.target.tagName) ||
-        (_.key === "Escape" && setFocus(false),
-        _.key === "ArrowLeft" && step(-1),
-        _.key === "ArrowRight" && step(1));
+  useEffect(() => {
+    function handleKey(event) {
+      /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) ||
+        (event.key === "Escape" && setFocus(false),
+        event.key === "ArrowLeft" && step(-1),
+        event.key === "ArrowRight" && step(1));
     }
     return (
-      window.addEventListener("keydown", I),
-      () => window.removeEventListener("keydown", I)
+      window.addEventListener("keydown", handleKey),
+      () => window.removeEventListener("keydown", handleKey)
     );
-  }),
-    useEffect(() => {
-      if (!playing) return;
-      let I = setTimeout(() => {
-        if (ply >= game.moves.length) {
-          setPlaying(false);
-          return;
-        }
-        if (pause && ply + 1 === game.at && !home) {
-          navigate(game.at, "Challenge");
-          return;
-        }
-        setSelected("");
-        setMarks([]);
-        setPromotion(null);
-        (setPly(ply + 1),
-          ply + 1 === game.moves.length &&
-            (setPlaying(false), track("full_replay", game)));
-      }, speed);
-      return () => clearTimeout(I);
-    }, [playing, ply, speed, pause]));
-  function finish(I, _) {
-    if (I !== "Revealed") track("challenge_solved", game);
-    (new Chess(game.frames[game.at]).move(_),
-      setVariation([_]),
-      setOutcome(I),
+  }, [game, ply, mode, variation]);
+  useEffect(() => {
+    if (!playing) return;
+    let timer = setTimeout(() => {
+      if (ply >= game.moves.length) {
+        setPlaying(false);
+        return;
+      }
+      if (pause && ply + 1 === game.at && !home) {
+        navigate(game.at, "Challenge");
+        return;
+      }
+      setSelected("");
+      setMarks([]);
+      setPromotion(null);
+      (setPly(ply + 1),
+        ply + 1 === game.moves.length &&
+          (setPlaying(false), track("full_replay", game)));
+    }, speed);
+    return () => clearTimeout(timer);
+  }, [playing, ply, speed, pause]);
+  function finish(result, move) {
+    if (result !== "Revealed") track("challenge_solved", game);
+    (new Chess(game.frames[game.at]).move(move),
+      setVariation([move]),
+      setOutcome(result),
       setNotice(""));
-    let ee = {
-      outcome: I,
+    let record = {
+      outcome: result,
       hint: hint,
-      clean: !missed && !hint && I !== "Revealed",
+      clean: !missed && !hint && result !== "Revealed",
     };
-    (preference("result:" + game.slug) || preference("result:" + game.slug, ee),
-      daily && !days[day] && setDays({ ...days, [day]: ee }),
+    (preference("result:" + game.slug) ||
+      preference("result:" + game.slug, record),
+      daily && !days[day] && setDays({ ...days, [day]: record }),
       track(daily ? "daily_completed" : "challenge_completed", game));
   }
-  function attempt(I, _, Fa?: string) {
-    if (outcome || !I || !_) return false;
-    let ee = board.moves({ square: I, verbose: true }).find((j) => j.to === _);
-    if (!ee) return false;
-    if (ee.promotion && !Fa) return (setPromotion([I, _]), false);
-    let Y = I + _ + (Fa || "");
+  function attempt(from, to, promotionPiece?: string) {
+    if (outcome || !from || !to) return false;
+    let legalMove = board
+      .moves({ square: from, verbose: true })
+      .find((candidate) => candidate.to === to);
+    if (!legalMove) return false;
+    if (legalMove.promotion && !promotionPiece)
+      return (setPromotion([from, to]), false);
+    let uci = from + to + (promotionPiece || "");
     if (
       (setPromotion(null),
       setSelected(""),
       setPlaying(false),
       sound && window.AudioContext)
     ) {
-      let j = new AudioContext(),
-        et = j.createOscillator(),
-        Ke = j.createGain();
-      (et.connect(Ke),
-        Ke.connect(j.destination),
-        (Ke.gain.value = 0.05),
-        et.start(),
-        et.stop(j.currentTime + 0.06),
-        (et.onended = () => j.close()));
+      const context = (audio.current ??= new AudioContext()),
+        oscillator = context.createOscillator(),
+        gain = context.createGain();
+      (oscillator.connect(gain),
+        gain.connect(context.destination),
+        (gain.gain.value = 0.05),
+        oscillator.start(),
+        oscillator.stop(context.currentTime + 0.06));
     }
     if (challenge) {
       track("challenge_attempted", game);
-      let j = positionAt(game, ply);
-      (j.move(Y),
-        Y === answer || j.isCheckmate()
-          ? finish(Y === answer ? "Solved" : "Also mate", Y)
+      let trial = positionAt(game, ply);
+      (trial.move(uci),
+        uci === answer || trial.isCheckmate()
+          ? finish(uci === answer ? "Solved" : "Also mate", uci)
           : (setMissed(true),
             setNotice(
               game.mate
@@ -361,43 +423,48 @@ function Viewer({
                 : "A legal alternative. It wasn\u2019t the move played. Try again.",
             )));
     } else
-      !explore && Y === game.uci[ply]
+      !explore && uci === game.uci[ply]
         ? navigate(ply + 1)
-        : (setMode("Explore"), setVariation([...variation, Y]));
+        : (setMode("Explore"), setVariation([...variation, uci]));
     return true;
   }
-  function selectSquare(I) {
+  function selectSquare(square) {
     if (drawing) {
       setMarks(
-        marks.includes(I) ? marks.filter((_) => _ !== I) : [...marks, I],
+        marks.includes(square)
+          ? marks.filter((marked) => marked !== square)
+          : [...marks, square],
       );
       return;
     }
-    (selected && attempt(selected, I)) ||
+    (selected && attempt(selected, square)) ||
       setSelected(
-        selected !== I && board.get(I)?.color === board.turn() ? I : "",
+        selected !== square && board.get(square)?.color === board.turn()
+          ? square
+          : "",
       );
   }
   if (lastMove)
-    for (let I of [fromSquare(lastMove), toSquare(lastMove)])
-      styles[I] = { backgroundColor: "#c9b764" };
+    for (let square of [fromSquare(lastMove), toSquare(lastMove)])
+      styles[square] = { backgroundColor: "#c9b764" };
   if (selected) {
     styles[selected] = { backgroundColor: "#d8b561" };
-    for (let I of board.moves({
+    for (let move of board.moves({
       square: selected as import("chess.js").Square,
       verbose: true,
     }))
-      styles[I.to] = {
+      styles[move.to] = {
         backgroundImage: "radial-gradient(#182b2888 23%,transparent 25%)",
-        boxShadow: board.get(I.to) ? "inset 0 0 0 5px #223d3699" : "",
+        boxShadow: board.get(move.to) ? "inset 0 0 0 5px #223d3699" : "",
       };
   }
   if (board.inCheck())
-    for (let I of board.board().flat())
-      I?.type === "k" &&
-        I.color === board.turn() &&
-        (styles[I.square] = { backgroundColor: "#df8261" });
-  for (let I of marks) styles[I] = { boxShadow: "inset 0 0 0 5px #de8045" };
+    for (let piece of board.board().flat())
+      piece?.type === "k" &&
+        piece.color === board.turn() &&
+        (styles[piece.square] = { backgroundColor: "#df8261" });
+  for (let square of marks)
+    styles[square] = { boxShadow: "inset 0 0 0 5px #de8045" };
   challenge &&
     hint &&
     !outcome &&
@@ -415,16 +482,16 @@ function Viewer({
   game.slug === "reti-tartakower-1910" &&
     ply === 19 &&
     mode === "Guided" &&
-    (arrows = ["d1", "g5"].map((I) => ({
-      startSquare: I,
+    (arrows = ["d1", "g5"].map((square) => ({
+      startSquare: square,
       endSquare: "d8",
       color: "#bf7124",
     })));
-  async function share(I) {
+  async function share(text) {
     try {
-      (await navigator.clipboard.writeText(I), setShared("Copied"));
+      (await navigator.clipboard.writeText(text), setShared("Copied"));
     } catch {
-      prompt("Copy this text", I);
+      prompt("Copy this text", text);
     }
   }
   let explanation =
@@ -514,25 +581,26 @@ function Viewer({
               arrows: arrows,
               allowAutoScroll: false,
               allowDragging: !outcome && !drawing,
-              canDragPiece: ({ piece: I }) => I.pieceType[0] === board.turn(),
+              canDragPiece: ({ piece: piece }) =>
+                piece.pieceType[0] === board.turn(),
               animationDurationInMs: 170,
               showAnimations:
                 typeof window < "u" &&
                 !matchMedia("(prefers-reduced-motion:reduce)").matches,
-              onPieceDrag: ({ square: I }) => setSelected(I),
-              onPieceDrop: ({ sourceSquare: I, targetSquare: _ }) =>
-                attempt(I, _),
-              onSquareClick: ({ square: I }) => selectSquare(I),
+              onPieceDrag: ({ square: square }) => setSelected(square),
+              onPieceDrop: ({ sourceSquare: square, targetSquare: target }) =>
+                attempt(square, target),
+              onSquareClick: ({ square: square }) => selectSquare(square),
             }}
           />
           {promotion && (
             <div className={"promote"}>
-              {["q", "r", "b", "n"].map((I, _) => (
+              {["q", "r", "b", "n"].map((piece, index) => (
                 <button
-                  key={I}
-                  onClick={() => attempt(promotion[0], promotion[1], I)}
+                  key={piece}
+                  onClick={() => attempt(promotion[0], promotion[1], piece)}
                 >
-                  {["Queen", "Rook", "Bishop", "Knight"][_]}
+                  {["Queen", "Rook", "Bishop", "Knight"][index]}
                 </button>
               ))}
               <button onClick={() => setPromotion(null)}>{"Cancel"}</button>
@@ -557,9 +625,14 @@ function Viewer({
                   [ChevronRight, "Next", () => step(1)],
                   [ChevronsRight, "End", () => navigate(game.moves.length)],
                 ] as const
-              ).map(([I, _, Fa]) => (
-                <button key={_} title={_} aria-label={_} onClick={Fa}>
-                  <I />
+              ).map(([Icon, label, action]) => (
+                <button
+                  key={label}
+                  title={label}
+                  aria-label={label}
+                  onClick={action}
+                >
+                  <Icon />
                 </button>
               ))}
             </React.Fragment>
@@ -621,13 +694,15 @@ function Viewer({
         )}
         {!home && !daily && (
           <div className={"tabs"}>
-            {["Guided", "Replay", "Challenge", "Explore"].map((I) => (
+            {["Guided", "Replay", "Challenge", "Explore"].map((option) => (
               <button
-                className={mode === I ? "on" : ""}
-                key={I}
-                onClick={() => navigate(I === "Challenge" ? game.at : ply, I)}
+                className={mode === option ? "on" : ""}
+                key={option}
+                onClick={() =>
+                  navigate(option === "Challenge" ? game.at : ply, option)
+                }
               >
-                {I}
+                {option}
               </button>
             ))}
           </div>
@@ -667,10 +742,12 @@ function Viewer({
                   <a href={gamePath(game) + "?ply=0"}>{"Replay from start"}</a>
                   <a href="/chess-dna/">Find your historical twin</a>
                   {playerNames
-                    .filter((I) => [game.white, game.black].includes(I))
-                    .map((I) => (
-                      <a key={I} href={playerPath(I)}>
-                        {I}
+                    .filter((player) =>
+                      [game.white, game.black].includes(player),
+                    )
+                    .map((player) => (
+                      <a key={player} href={playerPath(player)}>
+                        {player}
                       </a>
                     ))}
                 </div>
@@ -711,9 +788,9 @@ function Viewer({
                 {" finished \xB7 "}
                 {streak}
                 {" day streak \xB7"}{" "}
-                {Object.values(days).filter((I) => I.clean).length}
+                {Object.values(days).filter((result) => result.clean).length}
                 {" unaided \xB7"}{" "}
-                {Object.values(days).filter((I) => I.hint).length}
+                {Object.values(days).filter((result) => result.hint).length}
                 {" hinted"}
               </p>
             )}
@@ -743,7 +820,10 @@ function Viewer({
                 <div className={"actions"}>
                   <button
                     onClick={() =>
-                      navigate([...notes].reverse().find((I) => I < ply) || 0)
+                      navigate(
+                        [...notes].reverse().find((notePly) => notePly < ply) ||
+                          0,
+                      )
                     }
                   >
                     {"Earlier"}
@@ -751,7 +831,10 @@ function Viewer({
                   <button
                     className={"cta"}
                     onClick={() =>
-                      navigate(notes.find((I) => I > ply) || game.moves.length)
+                      navigate(
+                        notes.find((notePly) => notePly > ply) ||
+                          game.moves.length,
+                      )
                     }
                   >
                     {"Next moment "}
@@ -767,15 +850,15 @@ function Viewer({
                   {game.moves.length}
                 </summary>
                 <div ref={movesRef} className={"score"}>
-                  {game.moves.map((I, _) => (
+                  {game.moves.map((move, index) => (
                     <button
-                      className={ply === _ + 1 ? "current" : ""}
-                      key={_}
-                      onClick={() => navigate(_ + 1)}
+                      className={ply === index + 1 ? "current" : ""}
+                      key={index}
+                      onClick={() => navigate(index + 1)}
                     >
-                      {_ % 2 ? "" : _ / 2 + 1 + ". "}
-                      {I}
-                      {game.notes[_ + 1] ? " \u2022" : ""}
+                      {index % 2 ? "" : index / 2 + 1 + ". "}
+                      {move}
+                      {game.notes[index + 1] ? " \u2022" : ""}
                     </button>
                   ))}
                 </div>
@@ -787,13 +870,13 @@ function Viewer({
           <div className={"actions utility"}>
             <button
               onClick={() => {
-                let I = saved.includes(game.slug);
+                let isSaved = saved.includes(game.slug);
                 (setSaved(
-                  I
-                    ? saved.filter((_) => _ !== game.slug)
+                  isSaved
+                    ? saved.filter((slug) => slug !== game.slug)
                     : [game.slug, ...saved],
                 ),
-                  I || track("bookmark", game));
+                  isSaved || track("bookmark", game));
               }}
             >
               <Bookmark />
@@ -814,13 +897,17 @@ function Viewer({
             <span>{shared}</span>
           </div>
         )}
-        {!home && !daily && !challenge && !explore && (
-          <Engine
-            key={ply}
-            frames={game.frames.map((f) => f.split(" ").slice(0, 4).join(" "))}
-            ply={ply}
-            games={[game]}
-          />
+        {ready && !home && !daily && !challenge && !explore && (
+          <React.Suspense>
+            <Engine
+              key={game.slug}
+              frames={game.frames.map((f) =>
+                f.split(" ").slice(0, 4).join(" "),
+              )}
+              ply={ply}
+              games={[game]}
+            />
+          </React.Suspense>
         )}
         <details>
           <summary>{"Board tools"}</summary>
@@ -849,7 +936,7 @@ function Viewer({
                 <select
                   aria-label={"Playback speed"}
                   value={speed}
-                  onChange={(I) => setSpeed(+I.target.value)}
+                  onChange={(event) => setSpeed(+event.target.value)}
                 >
                   <option value={650}>{"Fast"}</option>
                   <option value={1300}>{"Normal"}</option>
@@ -863,17 +950,17 @@ function Viewer({
             )}
           </div>
           <form
-            onSubmit={(I) => {
-              I.preventDefault();
-              let _ = I.currentTarget.elements[0] as HTMLInputElement;
-              ((!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(_.value) ||
+            onSubmit={(event) => {
+              event.preventDefault();
+              let input = event.currentTarget.elements[0] as HTMLInputElement;
+              ((!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(input.value) ||
                 !attempt(
-                  _.value.slice(0, 2),
-                  _.value.slice(2, 4),
-                  _.value[4],
+                  input.value.slice(0, 2),
+                  input.value.slice(2, 4),
+                  input.value[4],
                 )) &&
                 setShared("Check move"),
-                (_.value = ""));
+                (input.value = ""));
             }}
           >
             <input
@@ -908,40 +995,46 @@ const featured = stories[0],
       ...playerNames.map((e) => [playerPath(e), e]),
     ]),
   };
-function Archive({ challenge: e }) {
-  let [a, t] = useState(""),
-    [l, u] = useState({}),
-    [n, r] = usePreference("compact", false);
-  useEffect(() => t(new URLSearchParams(location.search).get("q") || ""), []);
-  let o = {
-      Player: (i) => [i.white, i.black],
-      Era: (i) => [
-        Math.floor(i.year / 25) * 25 +
+function Archive({ challenge }) {
+  let [query, setQuery] = useState(""),
+    [filters, setFilters] = useState({}),
+    [compact, setCompact] = usePreference("compact", false);
+  useEffect(
+    () => setQuery(new URLSearchParams(location.search).get("q") || ""),
+    [],
+  );
+  let facets = {
+      Player: (game) => [game.white, game.black],
+      Era: (game) => [
+        Math.floor(game.year / 25) * 25 +
           "\u2013" +
-          (Math.floor(i.year / 25) * 25 + 24),
+          (Math.floor(game.year / 25) * 25 + 24),
       ],
-      Theme: (i) => i.tags,
-      Opening: (i) => [i.opening],
-      Result: (i) => [i.result],
-      Length: (i) => [i.moves.length <= 50 ? "\u226425 moves" : ">25 moves"],
-      Difficulty: (i) => [i.level],
+      Theme: (game) => game.tags,
+      Opening: (game) => [game.opening],
+      Result: (game) => [game.result],
+      Length: (game) => [game.plies <= 50 ? "\u226425 moves" : ">25 moves"],
+      Difficulty: (game) => [game.level],
     },
-    f = stories.filter(
-      (i) =>
+    filtered = stories.filter(
+      (game) =>
         normalize(
           [
-            gameTitle(i),
-            i.year,
-            i.event,
-            i.place,
-            i.title,
-            i.opening,
-            i.tags,
-            i.eco,
-            i.alias,
+            gameTitle(game),
+            game.year,
+            game.event,
+            game.place,
+            game.title,
+            game.opening,
+            game.tags,
+            game.eco,
+            game.alias,
           ].join(" "),
-        ).includes(normalize(a)) &&
-        Object.keys(l).every((d) => !l[d] || o[d](i).includes(l[d])),
+        ).includes(normalize(query)) &&
+        Object.keys(filters).every(
+          (facet) =>
+            !filters[facet] || facets[facet](game).includes(filters[facet]),
+        ),
     );
   return (
     <React.Fragment>
@@ -949,29 +1042,35 @@ function Archive({ challenge: e }) {
         className={"search"}
         type={"search"}
         placeholder={"Search names, openings, years or events"}
-        value={a}
-        onChange={(i) => t(i.target.value)}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
       />
       <div className={"actions"}>
-        {Object.keys(o).map((i) => (
+        {Object.keys(facets).map((facet) => (
           <select
-            key={i}
-            aria-label={i}
-            onChange={(d) => u({ ...l, [i]: d.target.value })}
+            key={facet}
+            aria-label={facet}
+            onChange={(option) =>
+              setFilters({ ...filters, [facet]: option.target.value })
+            }
           >
-            <option value={""}>{i}</option>
-            {[...new Set<string>(stories.flatMap(o[i]))].sort().map((d) => (
-              <option key={d}>{d}</option>
-            ))}
+            <option value={""}>{facet}</option>
+            {[...new Set<string>(stories.flatMap(facets[facet]))]
+              .sort()
+              .map((option) => (
+                <option key={option}>{option}</option>
+              ))}
           </select>
         ))}
-        <button onClick={() => r(!n)}>{n ? "Grid" : "List"}</button>
+        <button onClick={() => setCompact(!compact)}>
+          {compact ? "Grid" : "List"}
+        </button>
       </div>
       <h3>
-        {f.length}
+        {filtered.length}
         {" games"}
       </h3>
-      <GameList list={f} challenge={e} compact={n} />
+      <GameList list={filtered} challenge={challenge} compact={compact} />
     </React.Fragment>
   );
 }
@@ -1000,29 +1099,37 @@ function Topics() {
     </div>
   );
 }
-export function Publication({ path: e }) {
-  let [a, t] = useState(false),
-    [l] = usePreference("saved", []),
-    [u] = usePreference("recent", []),
-    [n, r] = useState(0),
-    [o, f] = useState("");
+export function Publication({ path, initialGame = null }) {
+  let [menuOpen, setMenuOpen] = useState(false),
+    [saved] = usePreference("saved", []),
+    [recent] = usePreference("recent", []),
+    [day, setDay] = useState(0),
+    [playerQuery, setPlayerQuery] = useState("");
   useEffect(() => {
-    r(Math.floor(Date.now() / 864e5));
-    if (e.startsWith("/players/")) log("player_viewed", e.split("/")[2]);
+    setDay(Math.floor(Date.now() / 864e5));
+    if (path.startsWith("/players/")) log("player_viewed", path.split("/")[2]);
   }, []);
-  let i = stories.find((c) => gamePath(c) === e),
-    d = topics.find((c) => topicPath(c) === e),
-    P = playerNames.find((c) => playerPath(c) === e),
-    s = e === "/",
-    p = e === "/play/",
-    L = stories[n % stories.length],
-    R = stories.filter((c) => [c.white, c.black].includes(P)),
-    q = playerNames.filter(
-      (c) => c !== P && R.some((b) => [b.white, b.black].includes(c)),
+  let story = stories.find((c) => gamePath(c) === path),
+    topic = topics.find((c) => topicPath(c) === path),
+    player = playerNames.find((c) => playerPath(c) === path),
+    isHome = path === "/",
+    isPlay = path === "/play/",
+    dailyGame = stories[day % stories.length],
+    playerGames = stories.filter((c) => [c.white, c.black].includes(player)),
+    opponents = playerNames.filter(
+      (c) =>
+        c !== player && playerGames.some((b) => [b.white, b.black].includes(c)),
     ),
-    m = (
+    dailyViewer = (
       <React.Fragment>
-        {n > 0 && <Viewer key={L.slug} g={L} daily={true} day={n} />}
+        {day > 0 && (
+          <StoryViewer
+            key={dailyGame.slug}
+            g={dailyGame}
+            daily={true}
+            day={day}
+          />
+        )}
       </React.Fragment>
     );
   return (
@@ -1032,7 +1139,7 @@ export function Publication({ path: e }) {
           <img src="/icon.svg" alt="" />
           {"Quiet File"}
         </a>
-        <nav className={a ? "open" : ""}>
+        <nav className={menuOpen ? "open" : ""}>
           <a href="/">Home</a>
           <a href="/games/">Games</a>
           <a href={"/players/"}>{"Players"}</a>
@@ -1049,26 +1156,32 @@ export function Publication({ path: e }) {
           <a aria-label={"Bookmarks"} href={"/bookmarks/"}>
             <Bookmark />
           </a>
-          <button className={"menu"} aria-label={"Menu"} onClick={() => t(!a)}>
+          <button
+            className={"menu"}
+            aria-label={"Menu"}
+            onClick={() => setMenuOpen(!menuOpen)}
+          >
             <Menu />
           </button>
         </div>
       </header>
       <main>
-        {titles[e] && !s && !i && <h1>{titles[e]}</h1>}
+        {titles[path] && !isHome && !story && <h1>{titles[path]}</h1>}
         {((typeof document !== "undefined" && document.body.dataset.study) ||
-          ["/games/", "/collections/", "/about/"].includes(e)) && <Study />}
-        {s && (
+          ["/games/", "/collections/", "/about/"].includes(path)) && <Study />}
+        {isHome && (
           <React.Fragment>
-            <Viewer g={featured} home={true} />
+            <Viewer g={initialGame} home={true} />
             <Study />
             <h2>Featured games</h2>
             <GameList list={stories.slice(1, 4)} />
-            {u.length > 0 && (
+            {recent.length > 0 && (
               <React.Fragment>
                 <h2>{"Continue exploring"}</h2>
                 <GameList
-                  list={stories.filter((c) => u.includes(c.slug)).slice(0, 3)}
+                  list={stories
+                    .filter((c) => recent.includes(c.slug))
+                    .slice(0, 3)}
                   compact={true}
                 />
               </React.Fragment>
@@ -1076,7 +1189,7 @@ export function Publication({ path: e }) {
             <h2>{"Explore by theme"}</h2>
             <Topics />
             <h2>{"Daily challenge"}</h2>
-            {m}
+            {dailyViewer}
             <h2>From the channel</h2>
             <a href="/play/">Recent positions →</a> ·{" "}
             <a href="/library/">Historical timeline →</a>
@@ -1084,111 +1197,119 @@ export function Publication({ path: e }) {
             <Players items={playerNames.slice(0, 6)} />
           </React.Fragment>
         )}
-        {i && (
+        {story && (
           <React.Fragment>
             <div className={"heading"}>
               <small>
-                {i.place}
+                {story.place}
                 {" \xB7 "}
-                {i.year}
+                {story.year}
                 {"\u3000 /\u3000 "}
-                {i.event}
+                {story.event}
               </small>
-              <h1>{gameTitle(i)}</h1>
+              <h1>{gameTitle(story)}</h1>
             </div>
-            <Viewer g={i} />
+            {initialGame ? (
+              <Viewer g={initialGame} />
+            ) : (
+              <StoryViewer key={story.slug} g={story} />
+            )}
             <section className={"story"}>
               <small>
-                {i.opening}
+                {story.opening}
                 {" \xB7 "}
-                {i.result}
+                {story.result}
               </small>
-              <h2>{i.title}</h2>
-              <p>{i.intro}</p>
+              <h2>{story.title}</h2>
+              <p>{story.intro}</p>
               <div className={"actions"}>
                 {playerNames
-                  .filter((c) => [i.white, i.black].includes(c))
+                  .filter((c) => [story.white, story.black].includes(c))
                   .map((c) => (
                     <a key={c} href={playerPath(c)}>
                       {c}
                     </a>
                   ))}
-                <a href={i.source}>{"Score source \u2197"}</a>
-                {i.video && <a href={i.video}>{"Watch clip"}</a>}
+                <a href={story.source}>{"Score source \u2197"}</a>
+                {story.video && <a href={story.video}>{"Watch clip"}</a>}
               </div>
             </section>
             <h2>{"Related games"}</h2>
-            <GameList list={similarGames(i)} />
+            <GameList list={similarGames(story)} />
           </React.Fragment>
         )}
-        {(e === "/games/" || e === "/challenges/") && (
-          <Archive challenge={e === "/challenges/"} />
+        {(path === "/games/" || path === "/challenges/") && (
+          <Archive challenge={path === "/challenges/"} />
         )}
-        {e === "/daily/" && (
+        {path === "/daily/" && (
           <React.Fragment>
-            {m}
+            {dailyViewer}
             <h2>{"Previous positions"}</h2>
-            {n > 0 && (
+            {day > 0 && (
               <GameList
                 challenge={true}
-                list={[1, 2, 3].map((c) => stories[(n - c) % stories.length])}
+                list={[1, 2, 3].map((c) => stories[(day - c) % stories.length])}
               />
             )}
           </React.Fragment>
         )}
-        {e === "/collections/" && <Topics />}
-        {d && <GameList list={stories.filter((c) => c.tags.includes(d))} />}
-        {e === "/players/" && (
+        {path === "/collections/" && <Topics />}
+        {topic && (
+          <GameList list={stories.filter((c) => c.tags.includes(topic))} />
+        )}
+        {path === "/players/" && (
           <React.Fragment>
             <input
               placeholder={"Search players"}
-              onChange={(c) => f(c.target.value)}
+              onChange={(c) => setPlayerQuery(c.target.value)}
             />
             <Players
               items={playerNames.filter((c) =>
-                normalize(c).includes(normalize(o)),
+                normalize(c).includes(normalize(playerQuery)),
               )}
             />
           </React.Fragment>
         )}
-        {P && (
+        {player && (
           <React.Fragment>
             <small>
-              {players[P][0]}
+              {players[player][0]}
               {" \xB7 "}
-              {players[P][1]}
+              {players[player][1]}
             </small>
-            <p>{players[P][2]}</p>
+            <p>{players[player][2]}</p>
             <a
               href={
                 "https://en.wikipedia.org/wiki/" +
-                (P === "Bobby Fischer"
+                (player === "Bobby Fischer"
                   ? "Bobby_Fischer"
-                  : P.replaceAll(" ", "_"))
+                  : player.replaceAll(" ", "_"))
               }
             >
               {"Biography \u2197"}
             </a>
             <h2>{"In the archive"}</h2>
-            <p>{[...new Set(R.map((c) => c.opening))].join(" \xB7 ")}</p>
+            <p>
+              {[...new Set(playerGames.map((c) => c.opening))].join(" \xB7 ")}
+            </p>
             <div className={"actions"}>
-              {[...new Set(R.flatMap((c) => c.tags))].map((c) => (
+              {[...new Set(playerGames.flatMap((c) => c.tags))].map((c) => (
                 <a key={c} href={topicPath(c)}>
                   {c}
                   {" \u2197"}
                 </a>
               ))}
             </div>
-            <GameList list={R} />
-            {q.length > 0 && (
+            <GameList list={playerGames} />
+            {opponents.length > 0 && (
               <React.Fragment>
                 <h2>{"Across the board"}</h2>
-                <Players items={q} />
+                <Players items={opponents} />
               </React.Fragment>
             )}
           </React.Fragment>
         )}
-        {p && (
+        {isPlay && (
           <React.Fragment>
             <p>Discover chess history through the games you play.</p>
             <div className={"bio"}>
@@ -1214,13 +1335,13 @@ export function Publication({ path: e }) {
             </div>
           </React.Fragment>
         )}
-        {e === "/bookmarks/" &&
-          (l.length ? (
-            <GameList list={stories.filter((c) => l.includes(c.slug))} />
+        {path === "/bookmarks/" &&
+          (saved.length ? (
+            <GameList list={stories.filter((c) => saved.includes(c.slug))} />
           ) : (
             <p>{"Use Save on a game to keep it here on this device."}</p>
           ))}
-        {e === "/about/" && (
+        {path === "/about/" && (
           <React.Fragment>
             <p>
               {
@@ -1247,7 +1368,7 @@ export function Publication({ path: e }) {
             <a href={"/pieces.txt"}>{"Piece credits"}</a>
           </React.Fragment>
         )}
-        {e === "/404/" && <a href={"/"}>{"Return to the archive"}</a>}
+        {path === "/404/" && <a href={"/"}>{"Return to the archive"}</a>}
       </main>
       <footer>
         <a href={"/"}>{"Quiet File Chess"}</a>
